@@ -94,7 +94,7 @@ Hub.Flags = {
     Smooth = 0.85,
     MaxDist = 600,
     Part = "หัว",
-    HeightOffset = 0.35,
+    HeightOffset = 0.00,
     WallCheck = true,
     Prediction = true,
     BulletSpeed = 900,
@@ -220,7 +220,7 @@ local function buildESP(player, displayName)
     nameLbl.Font = Enum.Font.GothamBold
     nameLbl.TextSize = 13
     nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-    nameLbl.TextStrokeTransparency = 0.35
+    nameLbl.TextStrokeTransparency = 0.00
     nameLbl.Text = displayName
     nameLbl.Parent = bb
     data.nameLbl = nameLbl
@@ -433,7 +433,7 @@ local function aimStep(cam, target)
     local center = cam.ViewportSize * 0.5
     local err = target.screen - center
 
-    if err.Magnitude <= 0.35 then
+    if err.Magnitude <= 0.00 then
         acc = Vector2.zero
         return
     end
@@ -751,7 +751,7 @@ local function BuildAimbot(window)
         Description = "ค่าบวก = เล็งสูงขึ้น / ค่าลบ = เล็งต่ำลง",
         Desc = "ค่าบวก = เล็งสูงขึ้น / ค่าลบ = เล็งต่ำลง",
         Min = -1, Max = 2, Step = 0.05, Rounding = 2,
-        Default = 0.35,
+        Default = 0.00,
         Callback = function(v) Hub.Flags.HeightOffset = v end,
     })
 
