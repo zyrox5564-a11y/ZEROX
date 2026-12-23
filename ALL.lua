@@ -1,0 +1,1008 @@
+-- ZYROX | ALL Roblox — ล็อคหัว + วง FOV + ESP (เมนูภาษาไทย ธีม ZYROX)
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Stats = game:GetService("Stats")
+local MarketplaceService = game:GetService("MarketplaceService")
+local Workspace = workspace
+local LocalPlayer = Players.LocalPlayer
+local environment = getgenv and getgenv() or _G
+
+if type(environment.QQQHubUnload) == "function" then pcall(environment.QQQHubUnload) end
+
+local Config = {
+    UiSource = "https://raw.githubusercontent.com/xDTaraZz/Roblox-Scripts/refs/heads/main/ui.lua",
+    HubName = "ZYROX SHOP",
+    SubTitle = "Aimbot & ESP",
+    SaveFolder = "ZYROX SHOP",
+    MenuKey = Enum.KeyCode.LeftControl,
+    UiScale = 0.85,
+    LogoUrl = "https://cdn.discordapp.com/attachments/1322041989541396490/1585143288258633779/8A865FE6-AFE6-4EEA-9BEC-B863C00415C1-Photoroom.png?ex=6b2c973a&is=6b2b45ba&hm=b406145480bf129a080de9e3f53bfb8a8d4d60d1fc1d074bcfa4d1f7756e6f4c&",
+    LogoFile = "zyrox_logo_v2.png",
+    InfoInterval = 1,
+}
+
+local function HttpGet(url)
+    local ok, body = pcall(function() return game:HttpGet(url) end)
+    if ok and type(body) == "string" then return body end
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    if req then
+        local sent, res = pcall(req, { Url = url, Method = "GET" })
+        if sent and type(res) == "table" and tonumber(res.StatusCode) == 200 then return res.Body end
+    end
+    return nil
+end
+
+local function GetCustomLogoAsset()
+    if type(getcustomasset) ~= "function" then return nil end
+    if type(isfile) == "function" and isfile(Config.LogoFile) then
+        local ok, asset = pcall(getcustomasset, Config.LogoFile)
+        if ok and asset then return asset end
+    end
+    if Config.LogoUrl and Config.LogoUrl:find("^https?://") and type(writefile) == "function" then
+        local imgData = HttpGet(Config.LogoUrl)
+        if imgData and #imgData > 100 then
+            pcall(writefile, Config.LogoFile, imgData)
+            local ok, asset = pcall(getcustomasset, Config.LogoFile)
+            if ok and asset then return asset end
+        end
+    end
+    return nil
+end
+
+local function Notify(text)
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", { Title = Config.HubName, Text = text, Duration = 8 })
+    end)
+end
+
+local function LoadLibrary()
+    local source = HttpGet(Config.UiSource)
+    if not source then Notify("โหลดเมนูไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต") return nil end
+    local chunk, err = loadstring(source)
+    if not chunk then Notify("โหลดเมนูไม่สำเร็จ: " .. tostring(err)) return nil end
+    local ok, lib = pcall(chunk)
+    if not ok or type(lib) ~= "table" then Notify("โหลดเมนูไม่สำเร็จ: " .. tostring(lib)) return nil end
+    return lib
+end
+
+local function GuiRoots()
+    local roots = {}
+    local ok, hui = pcall(function() return gethui() end)
+    if ok and typeof(hui) == "Instance" then table.insert(roots, hui) end
+    pcall(function() table.insert(roots, game:GetService("CoreGui")) end)
+    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if pg then table.insert(roots, pg) end
+    return roots
+end
+
+local Library = LoadLibrary()
+if not Library then return end
+local T = function(en, th) return Library:T(en, th) end
+
+-- ================================================================ เอนจิน
+local Hub = { Running = true, Flags = {}, Conns = {}, ESP = {}, Drawings = {} }
+environment.TwoK = Hub
+
+Hub.Flags = {
+    Aimbot = false,
+    AimMode = "กดค้าง",
+    Button = "คลิกขวา",
+    FOV = 160,
+    Smooth = 0.85,
+    MaxDist = 600,
+    Part = "หัว",
+    HeightOffset = 0.00,
+    WallCheck = true,
+    Prediction = true,
+    BulletSpeed = 900,
+    Sticky = true,
+    ShowFOV = true,
+    ESP = true,
+    ESPBox = true,
+    ESPName = true,
+    ESPHealth = true,
+    ESPDist = true,
+    ESPMaxDist = 800,
+    MobileMode = false,
+    MobileTrigger = "แตะหน้าจอค้าง",
+    CameraLerp = 0.25,
+}
+
+local aimKey = Enum.KeyCode.E
+local aimToggled = false
+local acc = Vector2.zero
+local stickyTarget = nil
+local isTouching = false
+
+Hub.Conns[#Hub.Conns + 1] = UserInputService.TouchStarted:Connect(function(touch, gp)
+    if not gp then
+        isTouching = true
+    end
+end)
+
+Hub.Conns[#Hub.Conns + 1] = UserInputService.TouchEnded:Connect(function()
+    isTouching = false
+end)
+
+local moveMouse = (type(mousemoverel) == "function") and mousemoverel or function() end
+
+local PART_MAP = { ["หัว"] = "Bip01_Head", ["คอ"] = "Bip01_Neck", ["อก"] = "Bip01_Spine2" }
+
+local BUTTON_OPTIONS = { "คลิกซ้าย", "คลิกขวา", "ปุ่มกลาง (สกรอลล์)", "ปุ่มข้างเมาส์ 4", "ปุ่มข้างเมาส์ 5", "คีย์บอร์ด (ปุ่มที่ตั้ง)" }
+local BUTTON_ENUM = {
+    ["คลิกซ้าย"] = "MouseButton1",
+    ["คลิกขวา"] = "MouseButton2",
+    ["ปุ่มกลาง (สกรอลล์)"] = "MouseButton3",
+    ["ปุ่มข้างเมาส์ 4"] = "MouseButton4",
+    ["ปุ่มข้างเมาส์ 5"] = "MouseButton5",
+}
+local buttonEnum = nil
+local function refreshButtonEnum()
+    buttonEnum = nil
+    local n = BUTTON_ENUM[Hub.Flags.Button]
+    if not n then return end
+    local ok, e = pcall(function() return Enum.UserInputType[n] end)
+    if ok and e ~= nil then buttonEnum = e end
+end
+refreshButtonEnum()
+
+local function buttonDown()
+    if not buttonEnum then return false end
+    local ok, res = pcall(function() return UserInputService:IsMouseButtonPressed(buttonEnum) end)
+    return ok and res == true
+end
+
+local function aimActive()
+    if not Hub.Flags.Aimbot then return false end
+    if Hub.Flags.MobileMode then
+        if Hub.Flags.MobileTrigger == "เปิดตลอดเวลา" then return true end
+        return isTouching
+    end
+    local kb = typeof(aimKey) == "EnumItem" and aimKey.EnumType == Enum.KeyCode and UserInputService:IsKeyDown(aimKey) or false
+    if Hub.Flags.AimMode == "กดสลับ" then return aimToggled or kb end
+    return (buttonEnum ~= nil and buttonDown()) or kb
+end
+
+-- ===== วง FOV (ใช้ ScreenGui + Scale 0.5 ให้ตรงกลางจอทั้งมือถือและคอม) =====
+local useDrawing = false
+pcall(function()
+    local t = Drawing.new("Line")
+    if t then useDrawing = true; t:Remove() end
+end)
+
+do
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "ZYROX_FOV"
+    sg.ResetOnSpawn = false
+    sg.IgnoreGuiInset = true
+    sg.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+
+    local f = Instance.new("Frame")
+    f.BackgroundTransparency = 1
+    f.AnchorPoint = Vector2.new(0.5, 0.5)
+    f.Position = UDim2.fromScale(0.5, 0.5)
+    f.Size = UDim2.fromOffset(Hub.Flags.FOV * 2, Hub.Flags.FOV * 2)
+    f.Visible = false
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = f
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1.5
+    stroke.Color = Color3.fromRGB(255, 255, 255)
+    stroke.Transparency = 0.1
+    stroke.Parent = f
+
+    f.Parent = sg
+    Hub.Drawings.fovGui = sg
+    Hub.Drawings.fovFrame = f
+end
+
+-- ===== ESP =====
+local espFolder = Instance.new("Folder")
+espFolder.Name = "ZYROX_ESP"
+espFolder.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+
+local function buildESP(player, displayName)
+    local data = {}
+    local hl = Instance.new("Highlight")
+    hl.Name = "ZYROX_HL"
+    hl.FillColor = Color3.fromRGB(255, 70, 70)
+    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+    hl.FillTransparency = 0.72
+    hl.OutlineTransparency = 0
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Enabled = false
+    hl.Parent = espFolder
+    data.hl = hl
+
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "ZYROX_BB"
+    bb.Size = UDim2.fromOffset(200, 46)
+    bb.StudsOffset = Vector3.new(0, 2.6, 0)
+    bb.AlwaysOnTop = true
+    bb.MaxDistance = 2500
+    bb.Enabled = false
+    bb.Parent = espFolder
+    data.bb = bb
+
+    local nameLbl = Instance.new("TextLabel")
+    nameLbl.Size = UDim2.new(1, 0, 0, 16)
+    nameLbl.BackgroundTransparency = 1
+    nameLbl.Font = Enum.Font.GothamBold
+    nameLbl.TextSize = 13
+    nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLbl.TextStrokeTransparency = 0.00
+    nameLbl.Text = displayName
+    nameLbl.Parent = bb
+    data.nameLbl = nameLbl
+
+    local distLbl = Instance.new("TextLabel")
+    distLbl.Size = UDim2.new(1, 0, 0, 14)
+    distLbl.Position = UDim2.new(0, 0, 0, 16)
+    distLbl.BackgroundTransparency = 1
+    distLbl.Font = Enum.Font.GothamMedium
+    distLbl.TextSize = 12
+    distLbl.TextColor3 = Color3.fromRGB(205, 205, 205)
+    distLbl.TextStrokeTransparency = 0.4
+    distLbl.Text = ""
+    distLbl.Parent = bb
+    data.distLbl = distLbl
+
+    local hpBack = Instance.new("Frame")
+    hpBack.Size = UDim2.new(1, 0, 0, 5)
+    hpBack.Position = UDim2.new(0, 0, 0, 33)
+    hpBack.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    hpBack.BorderSizePixel = 0
+    hpBack.Parent = bb
+    data.hpBack = hpBack
+
+    local hpFill = Instance.new("Frame")
+    hpFill.Size = UDim2.new(1, 0, 1, 0)
+    hpFill.BackgroundColor3 = Color3.fromRGB(80, 220, 90)
+    hpFill.BorderSizePixel = 0
+    hpFill.Parent = hpBack
+    data.hpFill = hpFill
+
+    if useDrawing then
+        data.lines = {}
+        for i = 1, 4 do
+            local l = Drawing.new("Line")
+            l.Thickness = 1.6
+            l.Color = Color3.fromRGB(255, 255, 255)
+            l.Transparency = 1
+            l.Visible = false
+            data.lines[i] = l
+        end
+    end
+    return data
+end
+
+local function hideLines(data)
+    if data and data.lines then
+        for _, l in ipairs(data.lines) do pcall(function() l.Visible = false end) end
+    end
+end
+
+local function updateESP()
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    local espOn = Hub.Flags.ESP
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local char = player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local data = Hub.ESP[player]
+            local alive = char ~= nil and hum ~= nil and hum.Health > 0
+
+            if alive and espOn then
+                if not data then
+                    data = buildESP(player, player.DisplayName)
+                    Hub.ESP[player] = data
+                end
+                local head = char:FindFirstChild("Head")
+                local hrp = char:FindFirstChild("HumanoidRootPart")
+                local dist = hrp and (hrp.Position - cam.CFrame.Position).Magnitude or 9999
+                local near = dist <= Hub.Flags.ESPMaxDist
+
+                data.hl.Adornee = char
+                data.hl.Enabled = near
+                data.bb.Adornee = head
+                data.bb.Enabled = near and (Hub.Flags.ESPName or Hub.Flags.ESPHealth or Hub.Flags.ESPDist)
+                data.nameLbl.Visible = Hub.Flags.ESPName
+                data.distLbl.Visible = Hub.Flags.ESPDist
+                data.hpBack.Visible = Hub.Flags.ESPHealth
+                data.distLbl.Text = string.format("%d ม.", math.floor(dist))
+
+                local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                data.hpFill.Size = UDim2.new(ratio, 0, 1, 0)
+                data.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(255 - 175 * ratio), math.floor(60 + 160 * ratio), 90)
+
+                if data.lines then
+                    if near and Hub.Flags.ESPBox and head and hrp then
+                        local topV = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.55, 0))
+                        local botV = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 2.9, 0))
+                        if topV.Z > 0 and botV.Z > 0 then
+                            local topY = math.min(topV.Y, botV.Y)
+                            local botY = math.max(topV.Y, botV.Y)
+                            local h = botY - topY
+                            if h >= 4 then
+                                local cx = topV.X
+                                local w = h * 0.55
+                                local l1, l2, l3, l4 = data.lines[1], data.lines[2], data.lines[3], data.lines[4]
+                                l1.From = Vector2.new(cx - w * 0.5, topY); l1.To = Vector2.new(cx + w * 0.5, topY)
+                                l2.From = Vector2.new(cx + w * 0.5, topY); l2.To = Vector2.new(cx + w * 0.5, botY)
+                                l3.From = Vector2.new(cx + w * 0.5, botY); l3.To = Vector2.new(cx - w * 0.5, botY)
+                                l4.From = Vector2.new(cx - w * 0.5, botY); l4.To = Vector2.new(cx - w * 0.5, topY)
+                                for _, l in ipairs(data.lines) do
+                                    l.Color = Color3.fromRGB(255, 255, 255)
+                                    l.Visible = true
+                                end
+                            else
+                                hideLines(data)
+                            end
+                        else
+                            hideLines(data)
+                        end
+                    else
+                        hideLines(data)
+                    end
+                end
+            elseif data then
+                data.hl.Enabled = false
+                data.bb.Enabled = false
+                hideLines(data)
+            end
+        end
+    end
+end
+
+-- ===== เป้า =====
+local function getTargetPart(char)
+    local head = char:FindFirstChild("Head")
+    if Hub.Flags.Part == "หัว" and head then
+        return head
+    end
+    local folder = char:FindFirstChild("WarZDamageVolumes69")
+    if folder then
+        local p = folder:FindFirstChild(PART_MAP[Hub.Flags.Part] or "Bip01_Head")
+        if p then return p end
+    end
+    return head or char:FindFirstChild("HumanoidRootPart")
+end
+
+local function findTarget(cam)
+    local center = cam.ViewportSize * 0.5
+    local fovR = Hub.Flags.FOV
+    local camPos = cam.CFrame.Position
+
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.IgnoreWater = true
+    local exclude = {}
+    if LocalPlayer.Character then table.insert(exclude, LocalPlayer.Character) end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then table.insert(exclude, p.Character) end
+    end
+    rp.FilterDescendantsInstances = exclude
+
+    local best, bestScore = nil, math.huge
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then
+            local char = p.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if char and hum and hum.Health > 0 then
+                local part = getTargetPart(char)
+                if part then
+                    local pos = part.Position + Vector3.new(0, Hub.Flags.HeightOffset, 0)
+                    local dist = (pos - camPos).Magnitude
+                    if dist <= Hub.Flags.MaxDist then
+                        if Hub.Flags.Prediction then
+                            local root = char:FindFirstChild("HumanoidRootPart")
+                            local vel = part.AssemblyLinearVelocity
+                            if vel.Magnitude < 0.1 and root then
+                                vel = root.AssemblyLinearVelocity
+                            end
+                            pos = pos + vel * (dist / math.max(Hub.Flags.BulletSpeed, 1))
+                        end
+                        local sp, onScreen = cam:WorldToViewportPoint(pos)
+                        if onScreen and sp.Z > 0 then
+                            local screenPos = Vector2.new(sp.X, sp.Y)
+                            local err = (screenPos - center).Magnitude
+                            if err <= fovR then
+                                local ok = true
+                                if Hub.Flags.WallCheck then
+                                    local res = Workspace:Raycast(camPos, pos - camPos, rp)
+                                    ok = (res == nil)
+                                end
+                                if ok then
+                                    local score = err
+                                    if Hub.Flags.Sticky and stickyTarget == p then score = err - 1000000 end
+                                    if score < bestScore then
+                                        bestScore = score
+                                        best = { player = p, screen = screenPos, worldPos = pos, err = err }
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function consumeInt(v)
+    if math.abs(v) < 1 then return 0 end
+    local n = math.floor(math.abs(v))
+    return if v > 0 then n else -n
+end
+
+local function aimStep(cam, target)
+if Hub.Flags.MobileMode and target.worldPos then
+    local camPos = cam.CFrame.Position
+    local goalCFrame = CFrame.lookAt(camPos, target.worldPos)
+    cam.CFrame = cam.CFrame:Lerp(goalCFrame, math.clamp(Hub.Flags.CameraLerp, 0.05, 1))
+    return
+end
+    local center = cam.ViewportSize * 0.5
+    local err = target.screen - center
+
+    if err.Magnitude <= 0.00 then
+        acc = Vector2.zero
+        return
+    end
+
+    local speed = math.clamp(Hub.Flags.Smooth, 0.05, 1) * 0.65
+    local want = err * speed
+
+    local wm = want.Magnitude
+    if wm > 250 then want = want.Unit * 250 end
+
+    acc = acc + want
+    local mx = consumeInt(acc.X)
+    acc = Vector2.new(acc.X - mx, acc.Y)
+    local my = consumeInt(acc.Y)
+    acc = Vector2.new(acc.X, acc.Y - my)
+
+    if mx ~= 0 or my ~= 0 then
+        moveMouse(mx, my)
+    end
+end
+
+Hub.Conns[#Hub.Conns + 1] = RunService.RenderStepped:Connect(function()
+    if not Hub.Running then return end
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    local showFov = Hub.Flags.ShowFOV
+    if Hub.Drawings.fovFrame then
+        local f = Hub.Drawings.fovFrame
+        f.Visible = showFov
+        if showFov then
+            f.Position = UDim2.fromScale(0.5, 0.5)
+            f.Size = UDim2.fromOffset(Hub.Flags.FOV * 2, Hub.Flags.FOV * 2)
+        end
+    end
+
+    if not aimActive() then
+        acc = Vector2.zero
+        stickyTarget = nil
+        return
+    end
+
+    local target = findTarget(cam)
+    if not target then
+        acc = Vector2.zero
+        stickyTarget = nil
+        return
+    end
+
+    stickyTarget = target.player
+    aimStep(cam, target)
+end)
+
+Hub.Conns[#Hub.Conns + 1] = UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    local isAimInput = (input.KeyCode == aimKey) or (buttonEnum ~= nil and input.UserInputType == buttonEnum)
+    if isAimInput and Hub.Flags.AimMode == "กดสลับ" then
+        aimToggled = not aimToggled
+        acc = Vector2.zero
+        stickyTarget = nil
+    end
+end)
+
+Hub.Conns[#Hub.Conns + 1] = Players.PlayerRemoving:Connect(function(player)
+    local data = Hub.ESP[player]
+    if data then
+        pcall(function() data.hl:Destroy() end)
+        pcall(function() data.bb:Destroy() end)
+        hideLines(data)
+        if data.lines then
+            for _, l in ipairs(data.lines) do pcall(function() l:Remove() end) end
+        end
+        Hub.ESP[player] = nil
+    end
+end)
+
+Hub.Conns[#Hub.Conns + 1] = LocalPlayer.Idled:Connect(function()
+    local vu = game:GetService("VirtualUser")
+    vu:CaptureController()
+    vu:ClickButton2(Vector2.new())
+end)
+
+task.spawn(function()
+    while Hub.Running do
+        pcall(updateESP)
+        task.wait(0.05)
+    end
+end)
+
+-- ================================================================ UI
+local function Widget(box, method, opts)
+    local fn = box and box[method]
+    if type(fn) ~= "function" then return nil end
+    local ok, res = pcall(fn, box, opts)
+    if ok and res ~= nil then return res end
+    local ok2, res2 = pcall(fn, box, opts.Name or opts.Text or method, opts)
+    if ok2 then return res2 end
+    warn("[ZYROX] widget " .. method .. " ล้มเหลว: " .. tostring(res))
+    return nil
+end
+
+local function Section(name, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+        warn("[ZYROX SHOP] " .. name .. ": " .. tostring(err))
+        Notify(name .. " ล้มเหลว: " .. tostring(err))
+    end
+    return ok
+end
+
+-- Home info
+local Info = {}
+local fpsCount, fpsValue, fpsLast = 0, 0, os.clock()
+local fpsConn
+
+local function Executor()
+    local ok, name = pcall(identifyexecutor)
+    return (ok and type(name) == "string") and name or "Unknown"
+end
+
+local function Ping()
+    local ok, value = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+    return ok and math.floor(value) or 0
+end
+
+local function RefreshInfo()
+    if not (Info.Character and Info.Server) then return end
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local lines
+    if humanoid and root then
+        local p = root.Position
+        local jump = humanoid.UseJumpPower and humanoid.JumpPower or humanoid.JumpHeight
+        lines = {
+            ("%s: %d / %d"):format("Health / เลือด", math.floor(humanoid.Health), math.floor(humanoid.MaxHealth)),
+            ("%s: %d"):format("Speed / ความเร็ว", math.floor(humanoid.WalkSpeed)),
+            ("%s: %d"):format("Jump / กระโดด", math.floor(jump)),
+            ("%s: %d, %d, %d"):format("Position / ตำแหน่ง", math.floor(p.X), math.floor(p.Y), math.floor(p.Z)),
+            ("%s: %s"):format("State / สถานะ", humanoid:GetState().Name),
+        }
+    else
+        lines = { "No character (respawning) / ไม่มีตัวละคร" }
+    end
+    Info.Character:SetContent(table.concat(lines, "\n"))
+    Info.Server:SetContent(table.concat({
+        ("FPS: %d"):format(fpsValue),
+        ("Ping: %d ms"):format(Ping()),
+        ("%s: %d / %d"):format("Players / ผู้เล่น", #Players:GetPlayers(), Players.MaxPlayers),
+        ("%s: %s"):format("Team / ทีม", LocalPlayer.Team and LocalPlayer.Team.Name or "-"),
+    }, "\n"))
+end
+
+local function BuildAccount(tab)
+    local box = tab:AddLeftGroupbox(T("Account", "บัญชี"), "star")
+    box:AddParagraph({
+        Title = LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")",
+        Content = table.concat({
+            "UserId: " .. tostring(LocalPlayer.UserId),
+            "Account age / อายุบัญชี: " .. tostring(LocalPlayer.AccountAge) .. " days / วัน",
+            "Membership / สมาชิก: " .. LocalPlayer.MembershipType.Name,
+            "Executor / ตัวรัน: " .. Executor(),
+        }, "\n"),
+    })
+    for _, method in ipairs({ "Expand", "Open", "SetOpen", "SetExpanded" }) do
+        if type(box[method]) == "function" then
+            if pcall(box[method], box, true) then break end
+        end
+    end
+    pcall(function() box.Collapsed = false end)
+end
+
+local function BuildCharacter(tab)
+    local box = tab:AddLeftGroupbox(T("Character", "ตัวละคร"), "star")
+    Info.Character = box:AddParagraph({ Title = T("Live", "สด"), Content = "-" })
+end
+
+local function BuildServer(tab)
+    local box = tab:AddRightGroupbox(T("Server", "เซิร์ฟเวอร์"), "eye")
+    local game_ = box:AddParagraph({
+        Title = "Place " .. tostring(game.PlaceId),
+        Content = table.concat({
+            "PlaceId: " .. tostring(game.PlaceId),
+            "GameId: " .. tostring(game.GameId),
+            "JobId: " .. (game.JobId ~= "" and game.JobId or "-"),
+        }, "\n"),
+    })
+    Info.Server = box:AddParagraph({ Title = T("Live", "สด"), Content = "-" })
+    task.spawn(function()
+        local ok, data = pcall(function() return MarketplaceService:GetProductInfo(game.PlaceId) end)
+        if ok and data and data.Name and game_.SetTitle then pcall(game_.SetTitle, game_, data.Name) end
+    end)
+end
+
+local function BuildAimbot(window)
+    local tab = window:AddTab(T("Aimbot", "ล็อคหัว"), "star", T("Aim assist & FOV", "ช่วยเล็งและวง FOV"))
+    local left = tab:AddLeftGroupbox(T("Aim", "ตั้งค่าการล็อคเป้า"), "star")
+    local right = tab:AddRightGroupbox(T("Accuracy", "ความแม่นยำ"), "eye")
+
+    Widget(left, "AddToggle", {
+        Name = T("Enable Aimbot", "เปิดใช้งานล็อคหัว"),
+        Text = T("Enable Aimbot", "เปิดใช้งานล็อคหัว"),
+        Description = "เล็งเป้าอัตโนมัติเข้าไปที่จุดที่เลือก",
+        Desc = "เล็งเป้าอัตโนมัติเข้าไปที่จุดที่เลือก",
+        Default = false,
+        Callback = function(v) Hub.Flags.Aimbot = v end,
+    })
+
+    Widget(left, "AddDropdown", {
+        Name = T("Mode", "โหมดการทำงาน"),
+        Text = T("Mode", "โหมดการทำงาน"),
+        Description = "กดค้าง = ต้องกดปุ่มค้างไว้ / กดสลับ = กดครั้งเดียวเปิด-ปิด",
+        Desc = "กดค้าง = ต้องกดปุ่มค้างไว้ / กดสลับ = กดครั้งเดียวเปิด-ปิด",
+        Options = { "กดค้าง", "กดสลับ" },
+        Values = { "กดค้าง", "กดสลับ" },
+        Default = "กดค้าง",
+        Callback = function(v)
+            Hub.Flags.AimMode = v
+            aimToggled = false
+            acc = Vector2.zero
+        end,
+    })
+
+    Widget(left, "AddDropdown", {
+        Name = T("Aim Button", "ปุ่มที่ใช้ล็อค"),
+        Text = T("Aim Button", "ปุ่มที่ใช้ล็อค"),
+        Description = "คลิกซ้าย / คลิกขวา / ปุ่มกลาง / ปุ่มข้างเมาส์",
+        Desc = "คลิกซ้าย / คลิกขวา / ปุ่มกลาง / ปุ่มข้างเมาส์",
+        Options = BUTTON_OPTIONS,
+        Values = BUTTON_OPTIONS,
+        Default = "คลิกขวา",
+        Callback = function(v)
+            Hub.Flags.Button = v
+            refreshButtonEnum()
+            aimToggled = false
+            acc = Vector2.zero
+        end,
+    })
+
+    Widget(left, "AddKeybind", {
+        Name = T("Backup Key", "ปุ่มสำรอง (คีย์บอร์ด)"),
+        Text = T("Backup Key", "ปุ่มสำรอง (คีย์บอร์ด)"),
+        Description = "ใช้ได้ตลอดเวลาแม้เลือกปุ่มเมาส์",
+        Desc = "ใช้ได้ตลอดเวลาแม้เลือกปุ่มเมาส์",
+        Default = Enum.KeyCode.E,
+        Callback = function(k)
+            if typeof(k) == "EnumItem" and k.EnumType == Enum.KeyCode then
+                aimKey = k
+            elseif typeof(k) == "string" and Enum.KeyCode[k] then
+                aimKey = Enum.KeyCode[k]
+            end
+            aimToggled = false
+        end,
+    })
+
+    Widget(left, "AddToggle", {
+        Name = T("Show FOV Circle", "แสดงวง FOV"),
+        Text = T("Show FOV Circle", "แสดงวง FOV"),
+        Description = "เปิด-ปิดการแสดงวง FOV อิสระ",
+        Desc = "เปิด-ปิดการแสดงวง FOV อิสระ",
+        Default = true,
+        Callback = function(v) Hub.Flags.ShowFOV = v end,
+    })
+
+    Widget(right, "AddSlider", {
+        Name = T("FOV Radius", "รัศมีวง FOV"),
+        Text = T("FOV Radius", "รัศมีวง FOV"),
+        Min = 20, Max = 400, Step = 5, Rounding = 0,
+        Default = 160, Suffix = " px",
+        Callback = function(v) Hub.Flags.FOV = v end,
+    })
+
+    Widget(right, "AddSlider", {
+        Name = T("Aim Speed", "ความเร็วเล็ง"),
+        Text = T("Aim Speed", "ความเร็วเล็ง"),
+        Description = "ยิ่งสูงยิ่งเร็ว แต่ถ้าสูงเกินจะแกว่ง",
+        Desc = "ยิ่งสูงยิ่งเร็ว แต่ถ้าสูงเกินจะแกว่ง",
+        Min = 0.1, Max = 1, Step = 0.05, Rounding = 2,
+        Default = 0.85,
+        Callback = function(v) Hub.Flags.Smooth = v end,
+    })
+
+    Widget(right, "AddSlider", {
+        Name = T("Max Distance", "ระยะเล็งสูงสุด"),
+        Text = T("Max Distance", "ระยะเล็งสูงสุด"),
+        Min = 50, Max = 1500, Step = 25, Rounding = 0,
+        Default = 600, Suffix = " studs",
+        Callback = function(v) Hub.Flags.MaxDist = v end,
+    })
+
+    Widget(right, "AddDropdown", {
+        Name = T("Target Part", "จุดเล็ง"),
+        Text = T("Target Part", "จุดเล็ง"),
+        Description = "หัว = แม่นที่สุด (เล็งกลางหัว)",
+        Desc = "หัว = แม่นที่สุด (เล็งกลางหัว)",
+        Options = { "หัว", "คอ", "อก" },
+        Values = { "หัว", "คอ", "อก" },
+        Default = "หัว",
+        Callback = function(v) Hub.Flags.Part = v end,
+    })
+
+    Widget(right, "AddSlider", {
+        Name = T("Height Offset", "ปรับความสูงจุดเล็ง"),
+        Text = T("Height Offset", "ปรับความสูงจุดเล็ง"),
+        Description = "ค่าบวก = เล็งสูงขึ้น / ค่าลบ = เล็งต่ำลง",
+        Desc = "ค่าบวก = เล็งสูงขึ้น / ค่าลบ = เล็งต่ำลง",
+        Min = -1, Max = 2, Step = 0.05, Rounding = 2,
+        Default = 0.00,
+        Callback = function(v) Hub.Flags.HeightOffset = v end,
+    })
+
+    Widget(right, "AddToggle", {
+        Name = T("Wall Check", "เช็คกำแพง"),
+        Text = T("Wall Check", "เช็คกำแพง"),
+        Description = "ไม่เล็งทะลุกำแพง",
+        Desc = "ไม่เล็งทะลุกำแพง",
+        Default = true,
+        Callback = function(v) Hub.Flags.WallCheck = v end,
+    })
+
+    Widget(right, "AddToggle", {
+        Name = T("Prediction", "คำนวณล่วงหน้า"),
+        Text = T("Prediction", "คำนวณล่วงหน้า"),
+        Description = "นำเป้าตามความเร็วของเป้าหมาย",
+        Desc = "นำเป้าตามความเร็วของเป้าหมาย",
+        Default = true,
+        Callback = function(v) Hub.Flags.Prediction = v end,
+    })
+
+    Widget(right, "AddSlider", {
+        Name = T("Bullet Speed", "ความเร็วกระสุน"),
+        Text = T("Bullet Speed", "ความเร็วกระสุน"),
+        Min = 100, Max = 3000, Step = 50, Rounding = 0,
+        Default = 900,
+        Callback = function(v) Hub.Flags.BulletSpeed = v end,
+    })
+
+    Widget(right, "AddToggle", {
+        Name = T("Sticky Target", "ล็อคเป้าเดิม"),
+        Text = T("Sticky Target", "ล็อคเป้าเดิม"),
+        Description = "ไม่สลับไปเป้าอื่นระหว่างเล็ง",
+        Desc = "ไม่สลับไปเป้าอื่นระหว่างเล็ง",
+        Default = true,
+        Callback = function(v) Hub.Flags.Sticky = v end,
+    })
+    Widget(left, "AddToggle", {
+        Name = T("Mobile Mode", "โหมดมือถือ (หมุนกล้อง)"),
+        Text = T("Mobile Mode", "โหมดมือถือ (หมุนกล้อง)"),
+        Default = Hub.Flags.MobileMode,
+        Callback = function(v) Hub.Flags.MobileMode = v end,
+    })
+
+    Widget(left, "AddDropdown", {
+        Name = T("Mobile Trigger", "รูปแบบการทำงานมือถือ"),
+        Text = T("Mobile Trigger", "รูปแบบการทำงานมือถือ"),
+        Options = { "แตะหน้าจอค้าง", "เปิดตลอดเวลา" },
+        Values = { "แตะหน้าจอค้าง", "เปิดตลอดเวลา" },
+        Default = Hub.Flags.MobileTrigger,
+        Callback = function(v) Hub.Flags.MobileTrigger = v end,
+    })
+
+    Widget(right, "AddSlider", {
+        Name = T("Camera Smoothness", "ความนุ่มนวลกล้อง (มือถือ)"),
+        Text = T("Camera Smoothness", "ความนุ่มนวลกล้อง (มือถือ)"),
+        Min = 0.05, Max = 1, Step = 0.05, Rounding = 2,
+        Default = Hub.Flags.CameraLerp,
+        Callback = function(v) Hub.Flags.CameraLerp = v end,
+    })
+end
+
+local function BuildESP(window)
+    local tab = window:AddTab(T("ESP", "ESP"), "eye", T("Player ESP", "มองเห็นผู้เล่น"))
+    local left = tab:AddLeftGroupbox(T("Players", "มองเห็นผู้เล่น"), "eye")
+    local right = tab:AddRightGroupbox(T("Info", "ข้อมูล"), "star")
+
+    Widget(left, "AddToggle", {
+        Name = T("Enable ESP", "เปิด ESP ผู้เล่น"),
+        Text = T("Enable ESP", "เปิด ESP ผู้เล่น"),
+        Default = true,
+        Callback = function(v) Hub.Flags.ESP = v end,
+    })
+    Widget(left, "AddToggle", {
+        Name = T("Box", "กล่องรอบตัว"),
+        Text = T("Box", "กล่องรอบตัว"),
+        Default = true,
+        Callback = function(v) Hub.Flags.ESPBox = v end,
+    })
+    Widget(left, "AddToggle", {
+        Name = T("Name", "ชื่อผู้เล่น"),
+        Text = T("Name", "ชื่อผู้เล่น"),
+        Default = true,
+        Callback = function(v) Hub.Flags.ESPName = v end,
+    })
+    Widget(left, "AddToggle", {
+        Name = T("Health", "หลอดเลือด"),
+        Text = T("Health", "หลอดเลือด"),
+        Default = true,
+        Callback = function(v) Hub.Flags.ESPHealth = v end,
+    })
+    Widget(left, "AddToggle", {
+        Name = T("Distance", "ระยะทาง"),
+        Text = T("Distance", "ระยะทาง"),
+        Default = true,
+        Callback = function(v) Hub.Flags.ESPDist = v end,
+    })
+    Widget(left, "AddSlider", {
+        Name = T("Max ESP Distance", "ระยะ ESP สูงสุด"),
+        Text = T("Max ESP Distance", "ระยะ ESP สูงสุด"),
+        Min = 100, Max = 2000, Step = 50, Rounding = 0,
+        Default = 800, Suffix = " studs",
+        Callback = function(v) Hub.Flags.ESPMaxDist = v end,
+    })
+
+    Widget(right, "AddParagraph", {
+        Title = T("ESP", "ESP"),
+        Content = "แสดงชื่อ ระยะทาง หลอดเลือด และกล่องรอบตัวผู้เล่นที่ยังมีชีวิต\nESP shows name, distance, health bar and box for alive players.",
+    })
+end
+
+local function BuildAll()
+    local window = Library.Window
+
+    window:AddTabSection(T("Main", "หลัก"))
+    local tab = window:AddTab(T("Home", "หน้าหลัก"), "mushroom", T("Account & character", "บัญชีและตัวละคร"))
+    Section("Account", BuildAccount, tab)
+    Section("Character", BuildCharacter, tab)
+    Section("Server", BuildServer, tab)
+
+    window:AddTabSection(T("Cheats", "ฟังก์ชัน"))
+    Section("Aimbot", BuildAimbot, window)
+    Section("ESP", BuildESP, window)
+
+    window:AddTabSection(T("Other", "อื่นๆ"))
+    Section("Settings", window.AddSettingsTab, window)
+
+    Section("Refresh", RefreshInfo)
+    Section("Refresh timer", function() Library:Every(Config.InfoInterval, RefreshInfo) end)
+end
+
+-- menu size + title logo
+local before = {}
+for _, root in ipairs(GuiRoots()) do
+    for _, child in ipairs(root:GetChildren()) do before[child] = true end
+end
+
+Library:CreateWindow({
+    Title = Config.HubName,
+    SubTitle = Config.SubTitle,
+    MenuKey = Config.MenuKey,
+    ConfigFolder = Config.SaveFolder,
+    Language = "Auto",
+    Theme = "Overworld",
+    Intro = false,
+    OnUnlocked = BuildAll,
+})
+
+local function SetTitleLogo(gui, customAsset)
+    local camera = workspace.CurrentCamera
+    local view = camera and camera.ViewportSize or Vector2.new(1920, 1080)
+    local window, area = nil, 0
+    for _, d in ipairs(gui:GetDescendants()) do
+        if d:IsA("Frame") then
+            local s = d.AbsoluteSize
+            if s.X < view.X * 0.95 and s.X * s.Y > area then window, area = d, s.X * s.Y end
+        end
+    end
+    if not window then return false end
+    local wp, ws = window.AbsolutePosition, window.AbsoluteSize
+    local changed = false
+    for _, d in ipairs(gui:GetDescendants()) do
+        if (d:IsA("ImageLabel") or d:IsA("ImageButton")) and d.Image ~= "" then
+            local p, z = d.AbsolutePosition, d.AbsoluteSize
+            local inTitle = p.Y >= wp.Y - 20 and (p.Y - wp.Y) <= ws.Y * 0.22
+            local atLeft = (p.X - wp.X) <= ws.X * 0.25
+            local isIconSize = z.X >= 16 and z.X <= 120 and z.Y >= 16 and z.Y <= 120
+            if inTitle and atLeft and isIconSize then
+                d.Image = customAsset
+                d.ScaleType = Enum.ScaleType.Fit
+                d.BackgroundTransparency = 1
+                d.Visible = true
+                changed = true
+            end
+        end
+    end
+    return changed
+end
+
+local scaled, logoApplied = {}, false
+task.spawn(function()
+    local customAsset = GetCustomLogoAsset()
+    for _ = 1, 60 do
+        for _, root in ipairs(GuiRoots()) do
+            for _, child in ipairs(root:GetChildren()) do
+                if not before[child] and child:IsA("ScreenGui") and not scaled[child] then
+                    scaled[child] = true
+                    local scale = Instance.new("UIScale")
+                    scale.Name = "TwoKHubScale"
+                    scale.Scale = Config.UiScale
+                    scale.Parent = child
+                end
+            end
+        end
+        if customAsset and not logoApplied then
+            for gui in pairs(scaled) do
+                if gui.Parent and SetTitleLogo(gui, customAsset) then logoApplied = true break end
+            end
+        end
+        task.wait(0.5)
+    end
+end)
+
+fpsConn = RunService.Heartbeat:Connect(function()
+    fpsCount += 1
+    local now = os.clock()
+    if now - fpsLast >= 1 then
+        fpsValue = math.floor(fpsCount / (now - fpsLast) + 0.5)
+        fpsCount, fpsLast = 0, now
+    end
+end)
+
+local function Unload()
+    Hub.Running = false
+    if environment.QQQHubUnload == Unload then environment.QQQHubUnload = nil end
+    if fpsConn then fpsConn:Disconnect() fpsConn = nil end
+    for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
+    Hub.Conns = {}
+    for _, d in pairs(Hub.ESP) do
+        pcall(function() d.hl:Destroy() end)
+        pcall(function() d.bb:Destroy() end)
+        if d.lines then
+            for _, l in ipairs(d.lines) do pcall(function() l:Remove() end) end
+        end
+    end
+    Hub.ESP = {}
+    pcall(function() espFolder:Destroy() end)
+    for _, dr in pairs(Hub.Drawings) do
+        pcall(function() dr:Remove() end)
+        pcall(function() dr:Destroy() end)
+    end
+    Hub.Drawings = {}
+end
+
+Library:OnUnload(Unload)
+environment.QQQHubUnload = function()
+    if Library and not Library.Unloaded then
+        Library:Unload()
+    else
+        Unload()
+    end
+end
