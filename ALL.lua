@@ -402,10 +402,36 @@ local function updateESP()
                     if dist <= Hub.Flags.NpcMaxDist then
                         activeNpcs[targetObj] = true
                         local data = Hub.NpcESP[targetObj]
+                                                local data = Hub.NpcESP[targetObj]
                         if not data then
                             data = buildESP(targetObj, displayName)
-                            data.hl.FillColor = item.boss and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(60, 220, 100)
                             Hub.NpcESP[targetObj] = data
+                        end
+                        -- แยกสไตล์ บอส (เด่นชัด สีทอง/แดง ขนาดใหญ่กว่า) vs ซอมบี้ทั่วไป (สีเขียว ขนาดเล็ก)
+                        if item.boss then
+                            data.hl.FillColor = Color3.fromRGB(255, 45, 45)
+                            data.hl.OutlineColor = Color3.fromRGB(255, 215, 0)
+                            data.hl.FillTransparency = 0.55
+                            data.bb.Size = UDim2.fromOffset(145, 34)
+                            data.nameLbl.Size = UDim2.new(1, 0, 0, 14)
+                            data.nameLbl.TextSize = 12
+                            data.nameLbl.TextColor3 = Color3.fromRGB(255, 215, 0)
+                            data.distLbl.Position = UDim2.new(0, 0, 0, 14)
+                            data.distLbl.TextSize = 10
+                            data.hpBack.Size = UDim2.new(0, 74, 0, 4)
+                            data.hpBack.Position = UDim2.new(0.5, -37, 0, 26)
+                        else
+                            data.hl.FillColor = Color3.fromRGB(60, 220, 100)
+                            data.hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                            data.hl.FillTransparency = 0.78
+                            data.bb.Size = UDim2.fromOffset(110, 28)
+                            data.nameLbl.Size = UDim2.new(1, 0, 0, 12)
+                            data.nameLbl.TextSize = 10
+                            data.nameLbl.TextColor3 = Color3.fromRGB(140, 255, 160)
+                            data.distLbl.Position = UDim2.new(0, 0, 0, 12)
+                            data.distLbl.TextSize = 9
+                            data.hpBack.Size = UDim2.new(0, 56, 0, 3)
+                            data.hpBack.Position = UDim2.new(0.5, -28, 0, 23)
                         end
 
                         data.hl.Adornee = targetObj
@@ -414,9 +440,7 @@ local function updateESP()
                         data.bb.Enabled = (Hub.Flags.NpcShowName or Hub.Flags.NpcShowHP or Hub.Flags.NpcShowDist)
 
                         data.nameLbl.Visible = Hub.Flags.NpcShowName
-                        data.nameLbl.Text = item.boss and ("[BOSS] " .. displayName) or displayName
-                        data.distLbl.Visible = Hub.Flags.NpcShowDist
-                        data.distLbl.Text = string.format("%d ม.", math.floor(dist))
+                        data.nameLbl.Text = item.boss and ("★ [BOSS] " .. displayName) or displayName
 
                         if hum then
                             data.hpBack.Visible = Hub.Flags.NpcShowHP
