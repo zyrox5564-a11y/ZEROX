@@ -267,14 +267,25 @@ do
 end
 
 -- ===== ESP =====
+-- ล้าง ESP เก่าที่อาจค้างจากการรันรอบก่อนหน้า
+if environment.ZYROX_ESP_CLEANUP then
+    pcall(environment.ZYROX_ESP_CLEANUP)
+end
+
 local espFolder = Instance.new("Folder")
 espFolder.Name = randomInternalName()
 espFolder.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+
 local espBoxGui = Instance.new("ScreenGui")
 espBoxGui.Name = randomInternalName()
 espBoxGui.ResetOnSpawn = false
 espBoxGui.IgnoreGuiInset = true
 espBoxGui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+
+environment.ZYROX_ESP_CLEANUP = function()
+    pcall(function() espFolder:Destroy() end)
+    pcall(function() espBoxGui:Destroy() end)
+end
 
 local function buildESP(player, displayName)
     local data = {}
@@ -361,6 +372,17 @@ local function hideLines(data)
 end
 
 local function updateESP()
+    -- ซ่อนกล่องทั้งหมดก่อนเริ่มอัปเดตเฟรมใหม่ กันกล่องค้างเวลาผู้เล่นตาย/ออกเกม/ปิด ESP
+    for p, d in pairs(Hub.ESP) do
+        if d.boxFrame then d.boxFrame.Visible = false end
+        if not p or not p.Parent then
+            pcall(function() d.hl:Destroy() end)
+            pcall(function() d.bb:Destroy() end)
+            if d.boxFrame then pcall(function() d.boxFrame:Destroy() end) end
+            Hub.ESP[p] = nil
+        end
+    end
+
     local cam = Workspace.CurrentCamera
     if not cam then return end
     local espOn = Hub.Flags.ESP
@@ -396,18 +418,20 @@ local function updateESP()
                 data.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(255 - 175 * ratio), math.floor(60 + 160 * ratio), 90)
 
                 if data.boxFrame then
-                    if near and Hub.Flags.ESPBox and head and hrp then
+                    local isRealChar = (head ~= nil and hrp ~= nil and char:IsDescendantOf(Workspace))
+                    if near and Hub.Flags.ESPBox and isRealChar and hrp.Position.Y > -500 then
                         local topV, onTop = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.75, 0))
                         local botV, onBot = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3.0, 0))
-                        if topV.Z > 0 and botV.Z > 0 and (onTop or onBot) then
+                        local vp = cam.ViewportSize
+                        if topV.Z > 0 and botV.Z > 0 and onTop and onBot and vp.X > 0 and vp.Y > 0 then
                             local topY = math.min(topV.Y, botV.Y)
                             local botY = math.max(topV.Y, botV.Y)
                             local h = botY - topY
-                            if h >= 6 then
+                            if h >= 12 and h <= vp.Y * 0.9 then
                                 local w = h * 0.55
                                 local cx = (topV.X + botV.X) * 0.5
-                                data.boxFrame.Position = UDim2.fromOffset(cx - w * 0.5, topY)
-                                data.boxFrame.Size = UDim2.fromOffset(w, h)
+                                data.boxFrame.Position = UDim2.fromScale((cx - w * 0.5) / vp.X, topY / vp.Y)
+                                data.boxFrame.Size = UDim2.fromScale(w / vp.X, h / vp.Y)
                                 data.boxFrame.Visible = true
                             else
                                 data.boxFrame.Visible = false
@@ -1712,12 +1736,15 @@ local function Unload()
     for _, d in pairs(Hub.ESP) do
         pcall(function() d.hl:Destroy() end)
         pcall(function() d.bb:Destroy() end)
+        if d.boxFrame then pcall(function() d.boxFrame:Destroy() end) end
         if d.lines then
             for _, l in ipairs(d.lines) do pcall(function() l:Remove() end) end
         end
     end
     Hub.ESP = {}
     pcall(function() espFolder:Destroy() end)
+    pcall(function() espBoxGui:Destroy() end)
+    if environment.ZYROX_ESP_CLEANUP then pcall(environment.ZYROX_ESP_CLEANUP) end
     for _, dr in pairs(Hub.Drawings) do
         pcall(function() dr:Remove() end)
         pcall(function() dr:Destroy() end)
