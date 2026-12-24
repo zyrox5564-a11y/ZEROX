@@ -120,6 +120,7 @@ Hub.Flags = {
     NpcShowHP = false,
     NpcShowDist = false,
     NpcShowName = false,
+    NpcMaxDist = 300,
     AutoAction = false,
     ActionThreshold = 30,
     AutoHealKey = "None",
@@ -398,7 +399,7 @@ local function updateESP()
                 local alive = (hum == nil) or (hum.Health > 0)
                 if alive and root then
                     local dist = (root.Position - cam.CFrame.Position).Magnitude
-                    if dist <= Hub.Flags.ESPMaxDist then
+                    if dist <= Hub.Flags.NpcMaxDist then
                         activeNpcs[targetObj] = true
                         local data = Hub.NpcESP[targetObj]
                         if not data then
@@ -1329,6 +1330,13 @@ local function BuildNpcTab(window)
         Text = T("Show Name", "แสดงชื่อ"),
         Default = false,
         Callback = function(v) Hub.Flags.NpcShowName = v end,
+    })
+        Widget(right, "AddSlider", {
+        Name = T("NPC / Boss ESP Distance", "ระยะมองซอมบี้ / บอส (ม.)"),
+        Text = T("NPC / Boss ESP Distance", "ระยะมองซอมบี้ / บอส (ม.)"),
+        Min = 50, Max = 2000, Step = 50, Rounding = 0,
+        Default = Hub.Flags.NpcMaxDist,
+        Callback = function(v) Hub.Flags.NpcMaxDist = v end,
     })
 end
 
