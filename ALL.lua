@@ -19,8 +19,8 @@ local Config = {
     SaveFolder = "ZYROX SHOP",
     MenuKey = Enum.KeyCode.LeftControl,
     UiScale = 0.85,
-    LogoUrl = "https://cdn.discordapp.com/attachments/1322041989541396490/1585143288258633779/8A865FE6-AFE6-4EEA-9BEC-B863C00415C1-Photoroom.png?ex=6b2c973a&is=6b2b45ba&hm=b406145480bf129a080de9e3f53bfb8a8d4d60d1fc1d074bcfa4d1f7756e6f4c&",
-    LogoFile = "zyrox_logo_v2.png",
+    LogoUrl = "https://media.discordapp.net/attachments/1568800731438518362/1585453294938103808/IMG_8593.png?ex=6b2db7f1&is=6b2c6671&hm=8eac6afee1b9c5b420e933de392d80244bf7c0eb7b49eea44d9dbb56cfa132b9&format=webp&quality=lossless&width=738&height=696",
+    LogoFile = "zyrox_logo_v1.png",
     InfoInterval = 1,
 }
 
@@ -109,6 +109,18 @@ Hub.Flags = {
     MobileMode = false,
     MobileTrigger = "แตะหน้าจอค้าง",
     CameraLerp = 0.25,
+    TargetPlayers = falsee,
+    TargetBoss = false,
+    IgnoreShield = false,
+    Teamcheck = false,
+    NpcESP = false,
+    BossESP = false,
+    NpcShowHP = false,
+    NpcShowDist = false,
+    NpcShowName = false,
+    AutoAction = false,
+    ActionThreshold = 30,
+    WalkSpeed = 16,
 }
 
 local aimKey = Enum.KeyCode.E
@@ -545,6 +557,48 @@ task.spawn(function()
     end
 end)
 
+-- ระบบปรับความเร็วเดิน
+Hub.Conns[#Hub.Conns + 1] = RunService.Heartbeat:Connect(function()
+    if not Hub.Running then return end
+    if Hub.Flags.WalkSpeed <= 16 then return end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.MoveDirection.Magnitude > 0 and hum.WalkSpeed < Hub.Flags.WalkSpeed then
+        hum.WalkSpeed = Hub.Flags.WalkSpeed
+    end
+end)
+
+-- ระบบตรวจจับ NPC และ บอส
+Hub.NpcTargets = {}
+
+local function collectNpcTargets()
+    local list = {}
+    for _, d in ipairs(Workspace:GetDescendants()) do
+        if d:IsA("Model") then
+            local variant = d:GetAttribute("Variant")
+            local zid = d:GetAttribute("WarZZombieId")
+            local placement = d:GetAttribute("WarZZombiePlacement")
+            if zid ~= nil or placement == true or variant == "SuperZombie" then
+                list[#list + 1] = {
+                    model = d,
+                    boss = (variant == "SuperZombie" or d:GetAttribute("StatId") == 20207),
+                }
+            end
+        end
+    end
+    return list
+end
+
+task.spawn(function()
+    while Hub.Running do
+        if Hub.Flags.NpcESP or Hub.Flags.BossESP then
+            local ok, list = pcall(collectNpcTargets)
+            if ok then Hub.NpcTargets = list end
+        end
+        task.wait(0.5)
+    end
+end)
+
 -- ================================================================ UI
 local function Widget(box, method, opts)
     local fn = box and box[method]
@@ -648,6 +702,56 @@ local function BuildServer(tab)
         local ok, data = pcall(function() return MarketplaceService:GetProductInfo(game.PlaceId) end)
         if ok and data and data.Name and game_.SetTitle then pcall(game_.SetTitle, game_, data.Name) end
     end)
+end
+
+local function BuildModeTab(window)
+    local tab = window:AddTab(T("Mode", "กระสุนดูดหัว ทดลอง"), "star", T("Mode & Target Settings", "ตั้งค่าโหมดและเป้าหมาย"))
+    local left = tab:AddLeftGroupbox(T("Target Mode", "กระสุนดูดหัว ทดลอง"), "star")
+    local right = tab:AddRightGroupbox(T("Options", "ตัวเลือกเพิ่มเติม"), "eye")
+
+    Widget(left, "AddDropdown", {
+        Name = T("Operation Mode", "โหมดการทำงาน"),
+        Text = T("Operation Mode", "โหมดการทำงาน"),
+        Options = { "ปกติ", "โหมด 1", "โหมด 2" },
+        Values = { "ปกติ", "โหมด 1", "โหมด 2" },
+        Default = Hub.Flags.GameMode,
+        Callback = function(v) Hub.Flags.GameMode = v end,
+    })
+
+    Widget(left, "AddToggle", {
+        Name = T("Players", "ผู้เล่น (Players)"),
+        Text = T("Players", "ผู้เล่น (Players)"),
+        Default = Hub.Flags.TargetPlayers,
+        Callback = function(v) Hub.Flags.TargetPlayers = v end,
+    })
+
+    Widget(left, "AddToggle", {
+        Name = T("NPC / Monsters", "มอนสเตอร์ทั่วไป"),
+        Text = T("NPC / Monsters", "มอนสเตอร์ทั่วไป"),
+        Default = Hub.Flags.TargetNPC,
+        Callback = function(v) Hub.Flags.TargetNPC = v end,
+    })
+
+    Widget(left, "AddToggle", {
+        Name = T("Bosses", "บอส (Bosses)"),
+        Text = T("Bosses", "บอส (Bosses)"),
+        Default = Hub.Flags.TargetBoss,
+        Callback = function(v) Hub.Flags.TargetBoss = v end,
+    })
+
+    Widget(right, "AddToggle", {
+        Name = T("Ignore Shield", "ข้ามส่วนที่เป็นโล่"),
+        Text = T("Ignore Shield", "ข้ามส่วนที่เป็นโล่"),
+        Default = Hub.Flags.IgnoreShield,
+        Callback = function(v) Hub.Flags.IgnoreShield = v end,
+    })
+
+    Widget(right, "AddToggle", {
+        Name = T("Team Check", "เช็กทีมเดียวกัน"),
+        Text = T("Team Check", "เช็กทีมเดียวกัน"),
+        Default = Hub.Flags.TeamCheck,
+        Callback = function(v) Hub.Flags.TeamCheck = v end,
+    })
 end
 
 local function BuildAimbot(window)
@@ -875,6 +979,80 @@ local function BuildESP(window)
     })
 end
 
+local function BuildNpcTab(window)
+    local tab = window:AddTab(T("NPC & Boss", "มอนสเตอร์ & บอส"), "eye", T("NPC & Boss Detection", "ตรวจจับมอนสเตอร์และบอส"))
+    local left = tab:AddLeftGroupbox(T("Detection", "การตรวจจับ"), "eye")
+    local right = tab:AddRightGroupbox(T("Display", "การแสดงผล"), "star")
+
+    Widget(left, "AddToggle", {
+        Name = T("NPC / Zombie", "ตรวจจับซอมบี้ / มอนสเตอร์"),
+        Text = T("NPC / Zombie", "ตรวจจับซอมบี้ / มอนสเตอร์"),
+        Default = false,
+        Callback = function(v) Hub.Flags.NpcESP = v end,
+    })
+
+    Widget(left, "AddToggle", {
+        Name = T("Boss", "ตรวจจับบอส"),
+        Text = T("Boss", "ตรวจจับบอส"),
+        Default = false,
+        Callback = function(v) Hub.Flags.BossESP = v end,
+    })
+
+    Widget(right, "AddToggle", {
+        Name = T("Show HP", "แสดงหลอดเลือด"),
+        Text = T("Show HP", "แสดงหลอดเลือด"),
+        Default = false,
+        Callback = function(v) Hub.Flags.NpcShowHP = v end,
+    })
+
+    Widget(right, "AddToggle", {
+        Name = T("Show Distance", "แสดงระยะทาง"),
+        Text = T("Show Distance", "แสดงระยะทาง"),
+        Default = false,
+        Callback = function(v) Hub.Flags.NpcShowDist = v end,
+    })
+
+    Widget(right, "AddToggle", {
+        Name = T("Show Name", "แสดงชื่อ"),
+        Text = T("Show Name", "แสดงชื่อ"),
+        Default = false,
+        Callback = function(v) Hub.Flags.NpcShowName = v end,
+    })
+end
+
+local function BuildMoveAutoTab(window)
+    local tab = window:AddTab(T("Move & Auto", "เดินเร็ว & ปั้มยาออโต้"), "star", T("Speed & Auto Trigger", "ความเร็วและระบบอัตโนมัติ"))
+    local left = tab:AddLeftGroupbox(T("Movement", "เดินเร็ว"), "star")
+    local right = tab:AddRightGroupbox(T("Auto Action", "ระบบอัตโนมัติ"), "eye")
+
+    Widget(left, "AddSlider", {
+        Name = T("WalkSpeed", "ความเร็วเดิน"),
+        Text = T("WalkSpeed", "ความเร็วเดิน"),
+        Min = 16, Max = 200, Step = 2, Rounding = 0,
+        Default = 16,
+        Callback = function(v)
+            Hub.Flags.WalkSpeed = v
+            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+            if hum then hum.WalkSpeed = v end
+        end,
+    })
+
+    Widget(right, "AddToggle", {
+        Name = T("Enable Auto", "เปิดระบบอัตโนมัติ"),
+        Text = T("Enable Auto", "เปิดระบบอัตโนมัติ"),
+        Default = false,
+        Callback = function(v) Hub.Flags.AutoAction = v end,
+    })
+
+    Widget(right, "AddSlider", {
+        Name = T("HP Threshold", "ทำงานเมื่อเลือดต่ำกว่า"),
+        Text = T("HP Threshold", "ทำงานเมื่อเลือดต่ำกว่า"),
+        Min = 10, Max = 95, Step = 5, Rounding = 0,
+        Default = 30 , Suffix = "%",
+        Callback = function(v) Hub.Flags.ActionThreshold = v end,
+    })
+end
+
 local function BuildAll()
     local window = Library.Window
 
@@ -886,7 +1064,10 @@ local function BuildAll()
 
     window:AddTabSection(T("Cheats", "ฟังก์ชัน"))
     Section("Aimbot", BuildAimbot, window)
+    Section("Mode", BuildModeTab, window)
+    Section("MoveAuto", BuildMoveAutoTab, window)
     Section("ESP", BuildESP, window)
+    Section("Npc", BuildNpcTab, window)
 
     window:AddTabSection(T("Other", "อื่นๆ"))
     Section("Settings", window.AddSettingsTab, window)
@@ -978,6 +1159,10 @@ end)
 
 local function Unload()
     Hub.Running = false
+    pcall(function()
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum then hum.WalkSpeed = 16 end
+    end)
     if environment.QQQHubUnload == Unload then environment.QQQHubUnload = nil end
     if fpsConn then fpsConn:Disconnect() fpsConn = nil end
     for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
