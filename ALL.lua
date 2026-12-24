@@ -127,6 +127,9 @@ Hub.Flags = {
     HealCooldown = 1.5,
     InfStamina = false,
     WalkSpeed = 16,
+    Streamproof = true,
+    AntiAFK = true,
+    PanicState = false,
 }
 
 local aimKey = Enum.KeyCode.E
@@ -224,6 +227,11 @@ end
 local espFolder = Instance.new("Folder")
 espFolder.Name = "ZYROX_ESP"
 espFolder.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+local espBoxGui = Instance.new("ScreenGui")
+espBoxGui.Name = "ZYROX_ESP_BOX"
+espBoxGui.ResetOnSpawn = false
+espBoxGui.IgnoreGuiInset = true
+espBoxGui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
 
 local function buildESP(player, displayName)
     local data = {}
@@ -286,17 +294,20 @@ local function buildESP(player, displayName)
     hpFill.Parent = hpBack
     data.hpFill = hpFill
 
-    if useDrawing then
-        data.lines = {}
-        for i = 1, 4 do
-            local l = Drawing.new("Line")
-            l.Thickness = 1.6
-            l.Color = Color3.fromRGB(255, 255, 255)
-            l.Transparency = 1
-            l.Visible = false
-            data.lines[i] = l
-        end
-    end
+    local boxFrame = Instance.new("Frame")
+    boxFrame.BackgroundTransparency = 1
+    boxFrame.BorderSizePixel = 0
+    boxFrame.Visible = false
+    boxFrame.Parent = espBoxGui
+
+    local boxStroke = Instance.new("UIStroke")
+    boxStroke.Thickness = 1.5
+    boxStroke.Color = Color3.fromRGB(255, 255, 255)
+    boxStroke.Transparency = 0
+    boxStroke.Parent = boxFrame
+
+    data.boxFrame = boxFrame
+
     return data
 end
 
@@ -341,40 +352,34 @@ local function updateESP()
                 data.hpFill.Size = UDim2.new(ratio, 0, 1, 0)
                 data.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(255 - 175 * ratio), math.floor(60 + 160 * ratio), 90)
 
-                if data.lines then
+                if data.boxFrame then
                     if near and Hub.Flags.ESPBox and head and hrp then
-                        local topV = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.55, 0))
-                        local botV = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 2.9, 0))
-                        if topV.Z > 0 and botV.Z > 0 then
+                        local topV, onTop = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.75, 0))
+                        local botV, onBot = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3.0, 0))
+                        if topV.Z > 0 and botV.Z > 0 and (onTop or onBot) then
                             local topY = math.min(topV.Y, botV.Y)
                             local botY = math.max(topV.Y, botV.Y)
                             local h = botY - topY
-                            if h >= 4 then
-                                local cx = topV.X
+                            if h >= 6 then
                                 local w = h * 0.55
-                                local l1, l2, l3, l4 = data.lines[1], data.lines[2], data.lines[3], data.lines[4]
-                                l1.From = Vector2.new(cx - w * 0.5, topY); l1.To = Vector2.new(cx + w * 0.5, topY)
-                                l2.From = Vector2.new(cx + w * 0.5, topY); l2.To = Vector2.new(cx + w * 0.5, botY)
-                                l3.From = Vector2.new(cx + w * 0.5, botY); l3.To = Vector2.new(cx - w * 0.5, botY)
-                                l4.From = Vector2.new(cx - w * 0.5, botY); l4.To = Vector2.new(cx - w * 0.5, topY)
-                                for _, l in ipairs(data.lines) do
-                                    l.Color = Color3.fromRGB(255, 255, 255)
-                                    l.Visible = true
-                                end
+                                local cx = (topV.X + botV.X) * 0.5
+                                data.boxFrame.Position = UDim2.fromOffset(cx - w * 0.5, topY)
+                                data.boxFrame.Size = UDim2.fromOffset(w, h)
+                                data.boxFrame.Visible = true
                             else
-                                hideLines(data)
+                                data.boxFrame.Visible = false
                             end
                         else
-                            hideLines(data)
+                            data.boxFrame.Visible = false
                         end
                     else
-                        hideLines(data)
+                        data.boxFrame.Visible = false
                     end
                 end
             elseif data then
                 data.hl.Enabled = false
                 data.bb.Enabled = false
-                hideLines(data)
+                if data.boxFrame then data.boxFrame.Visible = false end
             end
         end
     end
@@ -402,7 +407,6 @@ local function updateESP()
                     if dist <= Hub.Flags.NpcMaxDist then
                         activeNpcs[targetObj] = true
                         local data = Hub.NpcESP[targetObj]
-                                                local data = Hub.NpcESP[targetObj]
                         if not data then
                             data = buildESP(targetObj, displayName)
                             Hub.NpcESP[targetObj] = data
@@ -719,19 +723,112 @@ Hub.Conns[#Hub.Conns + 1] = Players.PlayerRemoving:Connect(function(player)
     if data then
         pcall(function() data.hl:Destroy() end)
         pcall(function() data.bb:Destroy() end)
-        hideLines(data)
-        if data.lines then
-            for _, l in ipairs(data.lines) do pcall(function() l:Remove() end) end
-        end
+        if data.boxFrame then pcall(function() data.boxFrame:Destroy() end) end
         Hub.ESP[player] = nil
     end
 end)
 
-Hub.Conns[#Hub.Conns + 1] = LocalPlayer.Idled:Connect(function()
-    local vu = game:GetService("VirtualUser")
-    vu:CaptureController()
-    vu:ClickButton2(Vector2.new())
+    -- ================================================================ ระบบซ่อนตัว & ป้องกันการตรวจจับ
+local savedStateBeforePanic = nil
+
+local function applyStreamproof(enabled)
+    local hiddenRoot = (type(gethui) == "function" and gethui()) or game:GetService("CoreGui")
+    local fallbackRoot = game:GetService("CoreGui")
+    local targetParent = enabled and hiddenRoot or fallbackRoot
+
+    if Hub.Drawings.fovGui then pcall(function() Hub.Drawings.fovGui.Parent = targetParent end) end
+    if espFolder then pcall(function() espFolder.Parent = targetParent end) end
+
+    for _, gui in ipairs(hiddenRoot:GetChildren()) do
+        if gui:IsA("ScreenGui") and (gui.Name:find("ZYROX") or gui.Name:find("QQQ")) then
+            pcall(function() gui.Parent = targetParent end)
+        end
+    end
+end
+task.defer(function() applyStreamproof(Hub.Flags.Streamproof) end)
+
+local function togglePanicMode()
+    Hub.Flags.PanicState = not Hub.Flags.PanicState
+    local isPanic = Hub.Flags.PanicState
+
+    if isPanic then
+        savedStateBeforePanic = {
+            Aimbot = Hub.Flags.Aimbot,
+            ShowFOV = Hub.Flags.ShowFOV,
+            ESP = Hub.Flags.ESP,
+            NpcESP = Hub.Flags.NpcESP,
+            BossESP = Hub.Flags.BossESP,
+            WalkSpeed = Hub.Flags.WalkSpeed,
+            InfStamina = Hub.Flags.InfStamina,
+        }
+        Hub.Flags.Aimbot = false
+        Hub.Flags.ShowFOV = false
+        Hub.Flags.ESP = false
+        Hub.Flags.NpcESP = false
+        Hub.Flags.BossESP = false
+        Hub.Flags.WalkSpeed = 16
+        Hub.Flags.InfStamina = false
+
+        if Hub.Drawings.fovFrame then Hub.Drawings.fovFrame.Visible = false end
+        for _, d in pairs(Hub.ESP) do
+                    pcall(function() d.hl.Enabled = false; d.bb.Enabled = false; if d.boxFrame then d.boxFrame.Visible = false end end)
+        end
+        for _, d in pairs(Hub.NpcESP) do
+            pcall(function() d.hl.Enabled = false; d.bb.Enabled = false end)
+        end
+        for _, root in ipairs(GuiRoots()) do
+            for _, g in ipairs(root:GetChildren()) do
+                if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) and g.Name ~= "ZYROX_FOV" then
+                    g.Enabled = false
+                end
+            end
+        end
+    else
+        if savedStateBeforePanic then
+            for k, v in pairs(savedStateBeforePanic) do Hub.Flags[k] = v end
+            savedStateBeforePanic = nil
+        end
+        for _, root in ipairs(GuiRoots()) do
+            for _, g in ipairs(root:GetChildren()) do
+                if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) and g.Name ~= "ZYROX_FOV" then
+                    g.Enabled = true
+                end
+            end
+        end
+    end
+end
+
+Hub.Conns[#Hub.Conns + 1] = UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.End then
+        togglePanicMode()
+    end
 end)
+
+Hub.Conns[#Hub.Conns + 1] = LocalPlayer.Idled:Connect(function()
+    if not Hub.Running or not Hub.Flags.AntiAFK then return end
+    pcall(function()
+        local vu = game:GetService("VirtualUser")
+        vu:CaptureController()
+        vu:ClickButton2(Vector2.new())
+    end)
+end)
+
+environment.QQQHubUnload = function()
+    Hub.Running = false
+    for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
+    table.clear(Hub.Conns)
+    if Hub.Drawings.fovGui then pcall(function() Hub.Drawings.fovGui:Destroy() end) end
+    if espFolder then pcall(function() espFolder:Destroy() end) end
+    if espBoxGui then pcall(function() espBoxGui:Destroy() end) end
+    for _, root in ipairs(GuiRoots()) do
+        for _, g in ipairs(root:GetChildren()) do
+            if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) then
+                pcall(function() g:Destroy() end)
+            end
+        end
+    end
+end
 
 task.spawn(function()
     while Hub.Running do
@@ -1384,6 +1481,39 @@ local function BuildMoveAutoTab(window)
         Text = T("Infinite Stamina", "วิ่งได้ไม่จำกัด"),
         Default = Hub.Flags.InfStamina,
         Callback = function(v) Hub.Flags.InfStamina = v end,
+    })
+
+        Widget(left, "AddToggle", {
+        Name = T("Streamproof (Hide UI on OBS)", "โหมดซ่อนหน้าจอ (Streamproof)"),
+        Text = T("Streamproof (Hide UI on OBS)", "โหมดซ่อนหน้าจอ (Streamproof)"),
+        Default = Hub.Flags.Streamproof,
+        Callback = function(v)
+            Hub.Flags.Streamproof = v
+            applyStreamproof(v)
+        end,
+    })
+
+    Widget(left, "AddToggle", {
+        Name = T("Anti-AFK Protection", "กันหลุดเวลาไม่อยู่หน้าจอ (Anti-AFK)"),
+        Text = T("Anti-AFK Protection", "กันหลุดเวลาไม่อยู่หน้าจอ (Anti-AFK)"),
+        Default = Hub.Flags.AntiAFK,
+        Callback = function(v) Hub.Flags.AntiAFK = v end,
+    })
+
+    Widget(left, "AddButton", {
+        Name = T("Panic Hide [End Key]", "ซ่อนทุกอย่างฉุกเฉิน (ปุ่ม End)"),
+        Text = T("Panic Hide [End Key]", "ซ่อนทุกอย่างฉุกเฉิน (ปุ่ม End)"),
+        Callback = function() togglePanicMode() end,
+    })
+
+    Widget(left, "AddButton", {
+        Name = T("Unload Script", "ปิดและล้างสคริปต์ออกจากเกม"),
+        Text = T("Unload Script", "ปิดและล้างสคริปต์ออกจากเกม"),
+        Callback = function()
+            if type(environment.QQQHubUnload) == "function" then
+                pcall(environment.QQQHubUnload)
+            end
+        end,
     })
 
     Widget(right, "AddToggle", {
