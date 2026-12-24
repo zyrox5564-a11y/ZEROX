@@ -1015,8 +1015,8 @@ local function BuildModeTab(window)
     Widget(left, "AddDropdown", {
         Name = T("Operation Mode", "โหมดการทำงาน"),
         Text = T("Operation Mode", "โหมดการทำงาน"),
-        Options = { "ปกติ", "โหมด 1", "โหมด 2" },
-        Values = { "ปกติ", "โหมด 1", "โหมด 2" },
+        Options = { "ปกติ", "โหมด 1 ค่า0.3-0.5", "โหมด 2 ค่า0.7-1.0" },
+        Values = { "ปกติ", "โหมด 1ค่า0.3-0.5", "โหมด 2ค่า0.7-1.0" },
         Default = Hub.Flags.GameMode,
         Callback = function(v)
             Hub.Flags.GameMode = v
