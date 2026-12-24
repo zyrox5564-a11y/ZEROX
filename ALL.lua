@@ -10,6 +10,27 @@ local Workspace = workspace
 local LocalPlayer = Players.LocalPlayer
 local environment = getgenv and getgenv() or _G
 
+pcall(function()
+    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+        local BLOCKED_REMOTES = {
+            "log", "report", "anticheat", "ac_", "detect", "ban", "kick", "flag", "telemetry", "security"
+        }
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            local method = getnamecallmethod()
+            if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" then
+                local rName = self.Name:lower()
+                for _, word in ipairs(BLOCKED_REMOTES) do
+                    if rName:find(word, 1, true) then
+                        return nil
+                    end
+                end
+            end
+            return oldNamecall(self, ...)
+        end)
+    end
+end)
+
 if type(environment.QQQHubUnload) == "function" then pcall(environment.QQQHubUnload) end
 
 local Config = {
@@ -193,10 +214,20 @@ pcall(function()
     local t = Drawing.new("Line")
     if t then useDrawing = true; t:Remove() end
 end)
+local function randomInternalName()
+    local prefixes = { "CorePackages_", "RobloxGui_", "PlayerList_", "BubbleChat_", "RbxAnalytics_" }
+    local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    local out = prefixes[math.random(1, #prefixes)]
+    for _ = 1, 10 do
+        local idx = math.random(1, #chars)
+        out = out .. chars:sub(idx, idx)
+    end
+    return out
+end
 
 do
     local sg = Instance.new("ScreenGui")
-    sg.Name = "ZYROX_FOV"
+    sg.Name = randomInternalName()
     sg.ResetOnSpawn = false
     sg.IgnoreGuiInset = true
     sg.Parent = (gethui and gethui()) or game:GetService("CoreGui")
@@ -225,10 +256,10 @@ end
 
 -- ===== ESP =====
 local espFolder = Instance.new("Folder")
-espFolder.Name = "ZYROX_ESP"
+espFolder.Name = randomInternalName()
 espFolder.Parent = (gethui and gethui()) or game:GetService("CoreGui")
 local espBoxGui = Instance.new("ScreenGui")
-espBoxGui.Name = "ZYROX_ESP_BOX"
+espBoxGui.Name = randomInternalName()
 espBoxGui.ResetOnSpawn = false
 espBoxGui.IgnoreGuiInset = true
 espBoxGui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
@@ -236,7 +267,7 @@ espBoxGui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
 local function buildESP(player, displayName)
     local data = {}
     local hl = Instance.new("Highlight")
-    hl.Name = "ZYROX_HL"
+    hl.Name = randomInternalName()
     hl.FillColor = Color3.fromRGB(255, 70, 70)
     hl.OutlineColor = Color3.fromRGB(255, 255, 255)
     hl.FillTransparency = 0.72
@@ -247,7 +278,7 @@ local function buildESP(player, displayName)
     data.hl = hl
 
     local bb = Instance.new("BillboardGui")
-    bb.Name = "ZYROX_BB"
+    bb.Name = randomInternalName()
     bb.Size = UDim2.fromOffset(110, 28)
     bb.StudsOffset = Vector3.new(0, 2.6, 0)
     bb.AlwaysOnTop = true
@@ -634,36 +665,48 @@ local function consumeInt(v)
     return if v > 0 then n else -n
 end
 
+local jitterSeed = 0
 local function aimStep(cam, target)
-    -- กำหนดแรงดูดตามโหมดที่เลือกในแท็บ Mode
     local pullStrength = Hub.Flags.Smooth
     if Hub.Flags.GameMode == "โหมด 1" then
-        pullStrength = math.clamp(Hub.Flags.Smooth, 0.30, 0.50)
+        pullStrength = math.clamp(Hub.Flags.Smooth, 0.25, 0.45)
     elseif Hub.Flags.GameMode == "โหมด 2" then
-        pullStrength = math.clamp(Hub.Flags.Smooth, 0.70, 1.00)
+        pullStrength = math.clamp(Hub.Flags.Smooth, 0.60, 0.85)
     end
+
+    -- สร้างแรงสั่นมือธรรมชาติเล็กน้อย ป้องกันการล็อคพิกัดเดิมเป๊ะ
+    jitterSeed = jitterSeed + 0.18
+    local humanJitter = Vector3.new(
+        math.sin(jitterSeed * 1.7) * 0.06,
+        math.cos(jitterSeed * 2.3) * 0.05,
+        math.sin(jitterSeed * 1.3) * 0.06
+    )
 
     if Hub.Flags.MobileMode and target.worldPos then
         local camPos = cam.CFrame.Position
-        local goalCFrame = CFrame.lookAt(camPos, target.worldPos)
-        local mobileSpeed = (Hub.Flags.GameMode == "ปกติ") and Hub.Flags.CameraLerp or pullStrength
-        cam.CFrame = cam.CFrame:Lerp(goalCFrame, math.clamp(mobileSpeed, 0.05, 1))
+        local goalCFrame = CFrame.lookAt(camPos, target.worldPos + humanJitter)
+        local mobileSpeed = (Hub.Flags.GameMode == "ปกติ") and math.clamp(Hub.Flags.CameraLerp, 0.08, 0.35) or pullStrength
+        cam.CFrame = cam.CFrame:Lerp(goalCFrame, math.clamp(mobileSpeed, 0.05, 0.45))
         return
     end
 
     local center = cam.ViewportSize * 0.5
-    local err = target.screen - center
+    local err = (target.screen + Vector2.new(humanJitter.X * 18, humanJitter.Y * 18)) - center
 
-    if err.Magnitude <= 0.00 then
+    -- Deadzone: เมื่อเป้าอยู่กลางหัวแล้ว (ห่างไม่เกิน 2.5 พิกเซล) ให้ปล่อยมือธรรมชาติ
+    if err.Magnitude <= 2.5 then
         acc = Vector2.zero
         return
     end
 
-    local speed = math.clamp(pullStrength, 0.05, 1) * 0.65
+    -- ลดความเร็วตอนเข้าใกล้เป้า (Ease-Out) เหมือนคนสะบัดเมาส์แล้วชะลอหยุด
+    local distFactor = math.clamp(err.Magnitude / math.max(Hub.Flags.FOV, 1), 0.35, 1.0)
+    local speed = math.clamp(pullStrength, 0.05, 0.85) * 0.55 * distFactor
     local want = err * speed
 
+    -- จำกัดความเร็วสะบัดสูงสุดต่อเฟรม ไม่ให้เกิดอาการ Snap ข้ามจอ
     local wm = want.Magnitude
-    if wm > 250 then want = want.Unit * 250 end
+    if wm > 85 then want = want.Unit * 85 end
 
     acc = acc + want
     local mx = consumeInt(acc.X)
@@ -778,7 +821,7 @@ local function togglePanicMode()
         end
         for _, root in ipairs(GuiRoots()) do
             for _, g in ipairs(root:GetChildren()) do
-                if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) and g.Name ~= "ZYROX_FOV" then
+                if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) and g ~= Hub.Drawings.fovGui and g ~= espBoxGui then
                     g.Enabled = false
                 end
             end
@@ -790,7 +833,7 @@ local function togglePanicMode()
         end
         for _, root in ipairs(GuiRoots()) do
             for _, g in ipairs(root:GetChildren()) do
-                if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) and g.Name ~= "ZYROX_FOV" then
+                if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) and g ~= Hub.Drawings.fovGui and g ~= espBoxGui then
                     g.Enabled = true
                 end
             end
@@ -845,7 +888,7 @@ Hub.Conns[#Hub.Conns + 1] = RunService.Heartbeat:Connect(function(dt)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if hum and root and hum.MoveDirection.Magnitude > 0 then
-        local extraSpeed = (Hub.Flags.WalkSpeed - 16) * 0.08
+        local extraSpeed = math.clamp((Hub.Flags.WalkSpeed - 16) * 0.08, 0, 1.2)
         root.CFrame = root.CFrame + (hum.MoveDirection * extraSpeed * dt)
     end
 end)
@@ -882,7 +925,7 @@ task.spawn(function()
         if Hub.Flags.InfStamina then
             pcall(scanMovementControllerStamina)
         end
-        task.wait(3)
+        task.wait(6)
     end
 end)
 
