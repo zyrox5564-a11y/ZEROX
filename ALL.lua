@@ -124,6 +124,7 @@ Hub.Flags = {
     ActionThreshold = 30,
     AutoHealKey = "None",
     HealCooldown = 1.5,
+    InfStamina = false,
     WalkSpeed = 16,
 }
 
@@ -727,6 +728,55 @@ Hub.Conns[#Hub.Conns + 1] = RunService.Heartbeat:Connect(function(dt)
     end
 end)
 
+-- ระบบวิ่งได้ไม่จำกัด (เจาะ Upvalue 100 ของ MovementController & SoundController โดยตรง)
+local staminaLocks = {}
+
+local function scanMovementControllerStamina()
+    table.clear(staminaLocks)
+    if type(getgc) ~= "function" or type(debug) ~= "table" or type(debug.getupvalues) ~= "function" then return end
+
+    for _, fn in ipairs(getgc(false)) do
+        if type(fn) == "function" and (not iscclosure or not iscclosure(fn)) then
+            local info = debug.getinfo and debug.getinfo(fn, "S")
+            local src = info and info.short_src or ""
+            if src:find("MovementController", 1, true) or src:find("SoundController", 1, true) then
+                local ok, ups = pcall(debug.getupvalues, fn)
+                if ok and type(ups) == "table" then
+                    for idx, val in pairs(ups) do
+                        -- เจาะจงช่องที่เป็นตัวเลขค่า Stamina (ช่วง 0 ถึง 100)
+                        if type(val) == "number" and val >= 0 and val <= 100 and (idx == 1 or idx == 2) then
+                            staminaLocks[#staminaLocks + 1] = { fn = fn, idx = idx }
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- อัปเดตรายการฟังก์ชันทุก 3 วินาที (เผื่อตัวละครตายแล้วเกิดใหม่)
+task.spawn(function()
+    while Hub.Running do
+        if Hub.Flags.InfStamina then
+            pcall(scanMovementControllerStamina)
+        end
+        task.wait(3)
+    end
+end)
+
+-- ดันค่า Stamina ใน MovementController & SoundController กลับเป็น 100 ทุกเฟรม
+Hub.Conns[#Hub.Conns + 1] = RunService.RenderStepped:Connect(function()
+    if not Hub.Running or not Hub.Flags.InfStamina then return end
+    if type(debug) == "table" and type(debug.setupvalue) == "function" then
+        for _, item in ipairs(staminaLocks) do
+            local ok, cur = pcall(debug.getupvalue, item.fn, item.idx)
+            if ok and type(cur) == "number" and cur < 100 then
+                pcall(debug.setupvalue, item.fn, item.idx, 100)
+            end
+        end
+    end
+end)
+
 -- ระบบปั้มยาออโต้ (Auto Heal / Auto Action)
 local HEAL_KEYWORDS = {
     "med", "kit", "bandage", "heal", "potion", "drink", "soda", "water",
@@ -1295,6 +1345,13 @@ local function BuildMoveAutoTab(window)
         Callback = function(v)
             Hub.Flags.WalkSpeed = v
         end,
+    })
+
+        Widget(left, "AddToggle", {
+        Name = T("Infinite Stamina", "วิ่งได้ไม่จำกัด"),
+        Text = T("Infinite Stamina", "วิ่งได้ไม่จำกัด"),
+        Default = Hub.Flags.InfStamina,
+        Callback = function(v) Hub.Flags.InfStamina = v end,
     })
 
     Widget(right, "AddToggle", {
