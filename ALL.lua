@@ -239,7 +239,7 @@ local function buildESP(player, displayName)
 
     local bb = Instance.new("BillboardGui")
     bb.Name = "ZYROX_BB"
-    bb.Size = UDim2.fromOffset(200, 46)
+    bb.Size = UDim2.fromOffset(110, 28)
     bb.StudsOffset = Vector3.new(0, 2.6, 0)
     bb.AlwaysOnTop = true
     bb.MaxDistance = 2500
@@ -248,10 +248,10 @@ local function buildESP(player, displayName)
     data.bb = bb
 
     local nameLbl = Instance.new("TextLabel")
-    nameLbl.Size = UDim2.new(1, 0, 0, 16)
+    nameLbl.Size = UDim2.new(1, 0, 0, 12)
     nameLbl.BackgroundTransparency = 1
     nameLbl.Font = Enum.Font.GothamBold
-    nameLbl.TextSize = 13
+    nameLbl.TextSize = 10
     nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
     nameLbl.TextStrokeTransparency = 0.00
     nameLbl.Text = displayName
@@ -259,11 +259,11 @@ local function buildESP(player, displayName)
     data.nameLbl = nameLbl
 
     local distLbl = Instance.new("TextLabel")
-    distLbl.Size = UDim2.new(1, 0, 0, 14)
-    distLbl.Position = UDim2.new(0, 0, 0, 16)
+    distLbl.Size = UDim2.new(1, 0, 0, 10)
+    distLbl.Position = UDim2.new(0, 0, 0, 12)
     distLbl.BackgroundTransparency = 1
     distLbl.Font = Enum.Font.GothamMedium
-    distLbl.TextSize = 12
+    distLbl.TextSize = 9
     distLbl.TextColor3 = Color3.fromRGB(205, 205, 205)
     distLbl.TextStrokeTransparency = 0.4
     distLbl.Text = ""
@@ -271,8 +271,8 @@ local function buildESP(player, displayName)
     data.distLbl = distLbl
 
     local hpBack = Instance.new("Frame")
-    hpBack.Size = UDim2.new(1, 0, 0, 5)
-    hpBack.Position = UDim2.new(0, 0, 0, 33)
+    hpBack.Size = UDim2.new(0, 56, 0, 3)
+    hpBack.Position = UDim2.new(0.5, -28, 0, 23)
     hpBack.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
     hpBack.BorderSizePixel = 0
     hpBack.Parent = bb
