@@ -83,7 +83,7 @@ if not Library then return end
 local T = function(en, th) return Library:T(en, th) end
 
 -- ================================================================ เอนจิน
-local Hub = { Running = true, Flags = {}, Conns = {}, ESP = {}, Drawings = {} }
+local Hub = { Running = true, Flags = {}, Conns = {}, ESP = {}, NpcESP = {}, Drawings = {} }
 environment.TwoK = Hub
 
 Hub.Flags = {
@@ -109,10 +109,12 @@ Hub.Flags = {
     MobileMode = false,
     MobileTrigger = "แตะหน้าจอค้าง",
     CameraLerp = 0.25,
-    TargetPlayers = falsee,
+    GameMode = "ปกติ",
+    TargetPlayers = true,
+    TargetNPC = false,
     TargetBoss = false,
     IgnoreShield = false,
-    Teamcheck = false,
+    TeamCheck = false,
     NpcESP = false,
     BossESP = false,
     NpcShowHP = false,
@@ -120,6 +122,8 @@ Hub.Flags = {
     NpcShowName = false,
     AutoAction = false,
     ActionThreshold = 30,
+    AutoHealKey = "None",
+    HealCooldown = 1.5,
     WalkSpeed = 16,
 }
 
@@ -372,20 +376,124 @@ local function updateESP()
             end
         end
     end
+    -- วาดป้ายข้อมูลสำหรับ NPC และ บอส
+    local activeNpcs = {}
+    if Hub.Flags.NpcESP or Hub.Flags.BossESP then
+        for _, item in ipairs(Hub.NpcTargets or {}) do
+            local targetObj = item.model or item.part
+            local showThis = (item.boss and Hub.Flags.BossESP) or (not item.boss and Hub.Flags.NpcESP)
+            if targetObj and targetObj.Parent and showThis then
+                local root, head, hum, displayName
+                if item.model then
+                    hum = item.model:FindFirstChildOfClass("Humanoid")
+                    head = item.model:FindFirstChild("Head")
+                    root = item.model:FindFirstChild("HumanoidRootPart") or head or item.model.PrimaryPart or item.model:FindFirstChildWhichIsA("BasePart")
+                    displayName = item.model.Name
+                else
+                    root = item.part
+                    displayName = item.part.Name
+                end
+
+                local alive = (hum == nil) or (hum.Health > 0)
+                if alive and root then
+                    local dist = (root.Position - cam.CFrame.Position).Magnitude
+                    if dist <= Hub.Flags.ESPMaxDist then
+                        activeNpcs[targetObj] = true
+                        local data = Hub.NpcESP[targetObj]
+                        if not data then
+                            data = buildESP(targetObj, displayName)
+                            data.hl.FillColor = item.boss and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(60, 220, 100)
+                            Hub.NpcESP[targetObj] = data
+                        end
+
+                        data.hl.Adornee = targetObj
+                        data.hl.Enabled = true
+                        data.bb.Adornee = head or root
+                        data.bb.Enabled = (Hub.Flags.NpcShowName or Hub.Flags.NpcShowHP or Hub.Flags.NpcShowDist)
+
+                        data.nameLbl.Visible = Hub.Flags.NpcShowName
+                        data.nameLbl.Text = item.boss and ("[BOSS] " .. displayName) or displayName
+                        data.distLbl.Visible = Hub.Flags.NpcShowDist
+                        data.distLbl.Text = string.format("%d ม.", math.floor(dist))
+
+                        if hum then
+                            data.hpBack.Visible = Hub.Flags.NpcShowHP
+                            local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                            data.hpFill.Size = UDim2.new(ratio, 0, 1, 0)
+                        else
+                            data.hpBack.Visible = false
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- ลบป้ายของตัวที่ตายหรืออยู่นอกระยะ
+    for targetObj, data in pairs(Hub.NpcESP) do
+        if not activeNpcs[targetObj] then
+            pcall(function() data.hl:Destroy() end)
+            pcall(function() data.bb:Destroy() end)
+            Hub.NpcESP[targetObj] = nil
+        end
+    end
 end
 
 -- ===== เป้า =====
-local function getTargetPart(char)
-    local head = char:FindFirstChild("Head")
-    if Hub.Flags.Part == "หัว" and head then
-        return head
+local function isShieldPart(part)
+    if not part then return false end
+    local n = part.Name:lower()
+    if n:find("shield") or n:find("armor") or n:find("riot") or n:find("block") then
+        return true
     end
-    local folder = char:FindFirstChild("WarZDamageVolumes69")
+    if part:GetAttribute("IsShield") == true then return true end
+    return false
+end
+
+local function getTargetPart(targetObj)
+    if not targetObj then return nil end
+    if targetObj:IsA("BasePart") then
+        if Hub.Flags.IgnoreShield and isShieldPart(targetObj) then return nil end
+        return targetObj
+    end
+
+    local folder = targetObj:FindFirstChild("WarZDamageVolumes69")
     if folder then
         local p = folder:FindFirstChild(PART_MAP[Hub.Flags.Part] or "Bip01_Head")
-        if p then return p end
+        if p and (not Hub.Flags.IgnoreShield or not isShieldPart(p)) then
+            return p
+        end
     end
-    return head or char:FindFirstChild("HumanoidRootPart")
+
+    local partName = (Hub.Flags.Part == "หัว" and "Head")
+        or (Hub.Flags.Part == "คอ" and "UpperTorso")
+        or "HumanoidRootPart"
+
+    local p = targetObj:FindFirstChild(partName) or targetObj:FindFirstChild("Head") or targetObj:FindFirstChild("HumanoidRootPart") or targetObj.PrimaryPart
+    if not p then
+        for _, child in ipairs(targetObj:GetDescendants()) do
+            if child:IsA("BasePart") and (not Hub.Flags.IgnoreShield or not isShieldPart(child)) then
+                p = child
+                break
+            end
+        end
+    end
+
+    if p and Hub.Flags.IgnoreShield and isShieldPart(p) then return nil end
+    return p
+end
+
+local function isSameTeam(player)
+    if not Hub.Flags.TeamCheck then return false end
+    if LocalPlayer.Team ~= nil and player.Team ~= nil and LocalPlayer.Team == player.Team then
+        return true
+    end
+    local mySquad = LocalPlayer:GetAttribute("SquadId") or LocalPlayer:GetAttribute("PartyId") or LocalPlayer:GetAttribute("ClanId")
+    local theirSquad = player:GetAttribute("SquadId") or player:GetAttribute("PartyId") or player:GetAttribute("ClanId")
+    if mySquad ~= nil and mySquad ~= "" and mySquad == theirSquad then
+        return true
+    end
+    return false
 end
 
 local function findTarget(cam)
@@ -401,46 +509,84 @@ local function findTarget(cam)
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and p.Character then table.insert(exclude, p.Character) end
     end
+    for _, item in ipairs(Hub.NpcTargets or {}) do
+        local obj = item.model or item.part
+        if obj then table.insert(exclude, obj) end
+    end
     rp.FilterDescendantsInstances = exclude
+
+    local candidates = {}
+
+    -- 1. รวบรวมเป้าหมายฝั่งผู้เล่น (Players)
+    if Hub.Flags.TargetPlayers then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and not isSameTeam(p) then
+                local char = p.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if char and hum and hum.Health > 0 then
+                    candidates[#candidates + 1] = { key = p, obj = char }
+                end
+            end
+        end
+    end
+
+    -- 2. รวบรวมเป้าหมายฝั่งมอนสเตอร์และบอส (NPC / Bosses)
+    if Hub.Flags.TargetNPC or Hub.Flags.TargetBoss then
+        local sourceList = Hub.NpcTargets
+        if not sourceList or #sourceList == 0 then
+            local ok, fresh = pcall(collectNpcTargets)
+            if ok then
+                sourceList = fresh
+                Hub.NpcTargets = fresh
+            end
+        end
+        for _, item in ipairs(sourceList or {}) do
+            local obj = item.model or item.part
+            local allowed = (item.boss and Hub.Flags.TargetBoss) or (not item.boss and Hub.Flags.TargetNPC)
+            if obj and obj.Parent and allowed then
+                local hum = item.model and item.model:FindFirstChildOfClass("Humanoid")
+                if hum == nil or hum.Health > 0 then
+                    candidates[#candidates + 1] = { key = obj, obj = obj }
+                end
+            end
+        end
+    end
 
     local best, bestScore = nil, math.huge
 
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer then
-            local char = p.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if char and hum and hum.Health > 0 then
-                local part = getTargetPart(char)
-                if part then
-                    local pos = part.Position + Vector3.new(0, Hub.Flags.HeightOffset, 0)
-                    local dist = (pos - camPos).Magnitude
-                    if dist <= Hub.Flags.MaxDist then
-                        if Hub.Flags.Prediction then
-                            local root = char:FindFirstChild("HumanoidRootPart")
-                            local vel = part.AssemblyLinearVelocity
-                            if vel.Magnitude < 0.1 and root then
-                                vel = root.AssemblyLinearVelocity
-                            end
-                            pos = pos + vel * (dist / math.max(Hub.Flags.BulletSpeed, 1))
+    for _, cand in ipairs(candidates) do
+        local part = getTargetPart(cand.obj)
+        if part then
+            local pos = part.Position + Vector3.new(0, Hub.Flags.HeightOffset, 0)
+            local dist = (pos - camPos).Magnitude
+            if dist <= Hub.Flags.MaxDist then
+                if Hub.Flags.Prediction then
+                    local root = cand.obj:IsA("Model") and (cand.obj:FindFirstChild("HumanoidRootPart") or part) or part
+                    local vel = part.AssemblyLinearVelocity
+                    if vel.Magnitude < 0.1 and root then
+                        vel = root.AssemblyLinearVelocity
+                    end
+                    pos = pos + vel * (dist / math.max(Hub.Flags.BulletSpeed, 1))
+                end
+
+                local sp, onScreen = cam:WorldToViewportPoint(pos)
+                if onScreen and sp.Z > 0 then
+                    local screenPos = Vector2.new(sp.X, sp.Y)
+                    local err = (screenPos - center).Magnitude
+                    if err <= fovR then
+                        local ok = true
+                        if Hub.Flags.WallCheck then
+                            local res = Workspace:Raycast(camPos, pos - camPos, rp)
+                            ok = (res == nil)
                         end
-                        local sp, onScreen = cam:WorldToViewportPoint(pos)
-                        if onScreen and sp.Z > 0 then
-                            local screenPos = Vector2.new(sp.X, sp.Y)
-                            local err = (screenPos - center).Magnitude
-                            if err <= fovR then
-                                local ok = true
-                                if Hub.Flags.WallCheck then
-                                    local res = Workspace:Raycast(camPos, pos - camPos, rp)
-                                    ok = (res == nil)
-                                end
-                                if ok then
-                                    local score = err
-                                    if Hub.Flags.Sticky and stickyTarget == p then score = err - 1000000 end
-                                    if score < bestScore then
-                                        bestScore = score
-                                        best = { player = p, screen = screenPos, worldPos = pos, err = err }
-                                    end
-                                end
+                        if ok then
+                            local score = err
+                            if Hub.Flags.Sticky and stickyTarget == cand.key then
+                                score = err - 1000000
+                            end
+                            if score < bestScore then
+                                bestScore = score
+                                best = { player = cand.key, screen = screenPos, worldPos = pos, err = err }
                             end
                         end
                     end
@@ -448,6 +594,7 @@ local function findTarget(cam)
             end
         end
     end
+
     return best
 end
 
@@ -458,12 +605,22 @@ local function consumeInt(v)
 end
 
 local function aimStep(cam, target)
-if Hub.Flags.MobileMode and target.worldPos then
-    local camPos = cam.CFrame.Position
-    local goalCFrame = CFrame.lookAt(camPos, target.worldPos)
-    cam.CFrame = cam.CFrame:Lerp(goalCFrame, math.clamp(Hub.Flags.CameraLerp, 0.05, 1))
-    return
-end
+    -- กำหนดแรงดูดตามโหมดที่เลือกในแท็บ Mode
+    local pullStrength = Hub.Flags.Smooth
+    if Hub.Flags.GameMode == "โหมด 1" then
+        pullStrength = math.clamp(Hub.Flags.Smooth, 0.30, 0.50)
+    elseif Hub.Flags.GameMode == "โหมด 2" then
+        pullStrength = math.clamp(Hub.Flags.Smooth, 0.70, 1.00)
+    end
+
+    if Hub.Flags.MobileMode and target.worldPos then
+        local camPos = cam.CFrame.Position
+        local goalCFrame = CFrame.lookAt(camPos, target.worldPos)
+        local mobileSpeed = (Hub.Flags.GameMode == "ปกติ") and Hub.Flags.CameraLerp or pullStrength
+        cam.CFrame = cam.CFrame:Lerp(goalCFrame, math.clamp(mobileSpeed, 0.05, 1))
+        return
+    end
+
     local center = cam.ViewportSize * 0.5
     local err = target.screen - center
 
@@ -472,7 +629,7 @@ end
         return
     end
 
-    local speed = math.clamp(Hub.Flags.Smooth, 0.05, 1) * 0.65
+    local speed = math.clamp(pullStrength, 0.05, 1) * 0.65
     local want = err * speed
 
     local wm = want.Magnitude
@@ -557,14 +714,101 @@ task.spawn(function()
     end
 end)
 
--- ระบบปรับความเร็วเดิน
-Hub.Conns[#Hub.Conns + 1] = RunService.Heartbeat:Connect(function()
+-- ระบบปรับความเร็วเดิน (เร็วขึ้นแบบเนียน ๆ สำหรับ WarZ)
+Hub.Conns[#Hub.Conns + 1] = RunService.Heartbeat:Connect(function(dt)
     if not Hub.Running then return end
     if Hub.Flags.WalkSpeed <= 16 then return end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum and hum.MoveDirection.Magnitude > 0 and hum.WalkSpeed < Hub.Flags.WalkSpeed then
-        hum.WalkSpeed = Hub.Flags.WalkSpeed
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if hum and root and hum.MoveDirection.Magnitude > 0 then
+        local extraSpeed = (Hub.Flags.WalkSpeed - 16) * 0.08
+        root.CFrame = root.CFrame + (hum.MoveDirection * extraSpeed * dt)
+    end
+end)
+
+-- ระบบปั้มยาออโต้ (Auto Heal / Auto Action)
+local HEAL_KEYWORDS = {
+    "med", "kit", "bandage", "heal", "potion", "drink", "soda", "water",
+    "food", "bean", "pain", "pill", "syringe", "morphine", "antibiotic",
+    "ยา", "ผ้าพันแผล", "น้ำ", "อาหาร", "กล่องพยาบาล"
+}
+
+local function findHealTool()
+    local char = LocalPlayer.Character
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    if not char then return nil end
+
+    -- 1. เช็กก่อนว่าในมือกำลังถือยาอยู่ไหม
+    for _, item in ipairs(char:GetChildren()) do
+        if item:IsA("Tool") then
+            local lower = item.Name:lower()
+            for _, kw in ipairs(HEAL_KEYWORDS) do
+                if lower:find(kw, 1, true) then return item, true end
+            end
+        end
+    end
+
+    -- 2. ค้นหาในกระเป๋า (Backpack)
+    if backpack then
+        for _, item in ipairs(backpack:GetChildren()) do
+            if item:IsA("Tool") then
+                local lower = item.Name:lower()
+                for _, kw in ipairs(HEAL_KEYWORDS) do
+                    if lower:find(kw, 1, true) then return item, false end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+task.spawn(function()
+    local VirtualInputManager = game:GetService("VirtualInputManager")
+    local lastHealTime = 0
+
+    while Hub.Running do
+        if Hub.Flags.AutoAction then
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 and hum.MaxHealth > 0 then
+                local hpPercent = (hum.Health / hum.MaxHealth) * 100
+                if hpPercent <= Hub.Flags.ActionThreshold and (os.clock() - lastHealTime) >= Hub.Flags.HealCooldown then
+                    lastHealTime = os.clock()
+
+                    -- วิธีที่ 1: กดปุ่มลัดคีย์บอร์ด (ถ้าตั้งค่า AutoHealKey ไว้ที่ไม่ใช่ None)
+                    if Hub.Flags.AutoHealKey and Hub.Flags.AutoHealKey ~= "None" then
+                        local ok, keyEnum = pcall(function() return Enum.KeyCode[Hub.Flags.AutoHealKey] end)
+                        if ok and keyEnum then
+                            pcall(function()
+                                VirtualInputManager:SendKeyEvent(true, keyEnum, false, game)
+                                task.wait(0.05)
+                                VirtualInputManager:SendKeyEvent(false, keyEnum, false, game)
+                            end)
+                        end
+                    end
+
+                    -- วิธีที่ 2: หยิบยาจากกระเป๋า (Tool) แล้วกดใช้
+                    local tool, alreadyEquipped = findHealTool()
+                    if tool then
+                        local prevTool = char:FindFirstChildOfClass("Tool")
+                        if not alreadyEquipped then
+                            hum:EquipTool(tool)
+                            task.wait(0.15)
+                        end
+                        if tool.Parent == char then
+                            pcall(function() tool:Activate() end)
+                            task.wait(0.25)
+                        end
+                        -- สลับกลับไปถือปืน/อาวุธเดิมอัตโนมัติ
+                        if prevTool and prevTool.Parent == LocalPlayer:FindFirstChildOfClass("Backpack") then
+                            hum:EquipTool(prevTool)
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(0.2)
     end
 end)
 
@@ -574,15 +818,24 @@ Hub.NpcTargets = {}
 local function collectNpcTargets()
     local list = {}
     for _, d in ipairs(Workspace:GetDescendants()) do
-        if d:IsA("Model") then
+        if d:IsA("Model") and d ~= LocalPlayer.Character then
             local variant = d:GetAttribute("Variant")
             local zid = d:GetAttribute("WarZZombieId")
             local placement = d:GetAttribute("WarZZombiePlacement")
-            if zid ~= nil or placement == true or variant == "SuperZombie" then
+            local statId = d:GetAttribute("StatId")
+            if zid ~= nil or placement == true or variant == "SuperZombie" or statId == 20207 then
                 list[#list + 1] = {
                     model = d,
-                    boss = (variant == "SuperZombie" or d:GetAttribute("StatId") == 20207),
+                    boss = (variant == "SuperZombie" or statId == 20207),
                 }
+            end
+        end
+    end
+        local proxies = Workspace:FindFirstChild("WarZBossHitProxies")
+    if proxies then
+        for _, p in ipairs(proxies:GetChildren()) do
+            if p:IsA("BasePart") then
+                list[#list + 1] = { part = p, boss = true }
             end
         end
     end
@@ -705,8 +958,8 @@ local function BuildServer(tab)
 end
 
 local function BuildModeTab(window)
-    local tab = window:AddTab(T("Mode", "กระสุนดูดหัว ทดลอง"), "star", T("Mode & Target Settings", "ตั้งค่าโหมดและเป้าหมาย"))
-    local left = tab:AddLeftGroupbox(T("Target Mode", "กระสุนดูดหัว ทดลอง"), "star")
+    local tab = window:AddTab(T("Mode", "กระสุนดูดหัว"), "star", T("Mode & Target Settings", "ตั้งค่าโหมดและเป้าหมาย"))
+    local left = tab:AddLeftGroupbox(T("Target Mode", "กระสุนดูดหัว"), "star")
     local right = tab:AddRightGroupbox(T("Options", "ตัวเลือกเพิ่มเติม"), "eye")
 
     Widget(left, "AddDropdown", {
@@ -715,7 +968,16 @@ local function BuildModeTab(window)
         Options = { "ปกติ", "โหมด 1", "โหมด 2" },
         Values = { "ปกติ", "โหมด 1", "โหมด 2" },
         Default = Hub.Flags.GameMode,
-        Callback = function(v) Hub.Flags.GameMode = v end,
+        Callback = function(v)
+            Hub.Flags.GameMode = v
+            if v == "โหมด 1" then
+                Hub.Flags.Smooth = 0.40
+                Hub.Flags.CameraLerp = 0.40
+            elseif v == "โหมด 2" then
+                Hub.Flags.Smooth = 0.85
+                Hub.Flags.CameraLerp = 0.85
+            end
+        end,
     })
 
     Widget(left, "AddToggle", {
@@ -1028,12 +1290,10 @@ local function BuildMoveAutoTab(window)
     Widget(left, "AddSlider", {
         Name = T("WalkSpeed", "ความเร็วเดิน"),
         Text = T("WalkSpeed", "ความเร็วเดิน"),
-        Min = 16, Max = 200, Step = 2, Rounding = 0,
+        Min = 16, Max = 60, Step = 1, Rounding = 0,
         Default = 16,
         Callback = function(v)
             Hub.Flags.WalkSpeed = v
-            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-            if hum then hum.WalkSpeed = v end
         end,
     })
 
@@ -1050,6 +1310,14 @@ local function BuildMoveAutoTab(window)
         Min = 10, Max = 95, Step = 5, Rounding = 0,
         Default = 30 , Suffix = "%",
         Callback = function(v) Hub.Flags.ActionThreshold = v end,
+    })
+        Widget(right, "AddDropdown", {
+        Name = T("Heal Keybind", "ปุ่มลัดกดยา (ถ้ามี)"),
+        Text = T("Heal Keybind", "ปุ่มลัดกดยา (ถ้ามี)"),
+        Options = { "None", "One", "Two", "Three", "Four", "Five", "H", "X", "Z" },
+        Values = { "None", "One", "Two", "Three", "Four", "Five", "H", "X", "Z" },
+        Default = "None",
+        Callback = function(v) Hub.Flags.AutoHealKey = v end,
     })
 end
 
