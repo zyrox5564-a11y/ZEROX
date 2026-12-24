@@ -197,14 +197,26 @@ local function buttonDown()
     return ok and res == true
 end
 
+local defaultFOV = 70
+local function isZooming()
+    local cam = Workspace.CurrentCamera
+    if not cam then return false end
+    if cam.FieldOfView >= 68 and cam.FieldOfView <= 120 then
+        defaultFOV = cam.FieldOfView
+    end
+    return cam.FieldOfView < (defaultFOV - 4)
+end
+
 local function aimActive()
     if not Hub.Flags.Aimbot then return false end
     if Hub.Flags.MobileMode then
         if Hub.Flags.MobileTrigger == "เปิดตลอดเวลา" then return true end
+        if Hub.Flags.MobileTrigger == "กดซูมเพื่อล็อค" then return isZooming() end
         return isTouching
     end
     local kb = typeof(aimKey) == "EnumItem" and aimKey.EnumType == Enum.KeyCode and UserInputService:IsKeyDown(aimKey) or false
     if Hub.Flags.AimMode == "กดสลับ" then return aimToggled or kb end
+    if Hub.Flags.AimMode == "กดซูมเพื่อล็อค" then return isZooming() or kb end
     return (buttonEnum ~= nil and buttonDown()) or kb
 end
 
@@ -1392,8 +1404,8 @@ local function BuildAimbot(window)
     Widget(left, "AddDropdown", {
         Name = T("Mobile Trigger", "รูปแบบการทำงานมือถือ"),
         Text = T("Mobile Trigger", "รูปแบบการทำงานมือถือ"),
-        Options = { "แตะหน้าจอค้าง", "เปิดตลอดเวลา" },
-        Values = { "แตะหน้าจอค้าง", "เปิดตลอดเวลา" },
+        Options = { "แตะหน้าจอค้าง", "เปิดตลอดเวลา", "กดซูมเพื่อล็อค" },
+        Values = { "แตะหน้าจอค้าง", "เปิดตลอดเวลา", "กดซูมเพื่อล็อค" },
         Default = Hub.Flags.MobileTrigger,
         Callback = function(v) Hub.Flags.MobileTrigger = v end,
     })
