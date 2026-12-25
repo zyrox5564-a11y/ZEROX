@@ -192,6 +192,11 @@ Hub.Flags = {
     SpreadScale = 0,
     CatalogPatch = false,
     AntiDetect = true,
+    Radar = false,
+    RadarRange = 300,
+    RadarSize = 150,
+    RadarPlayers = true,
+    RadarNpc = false,
 }
 
 local aimKey = Enum.KeyCode.E
@@ -493,7 +498,7 @@ local function updateESP()
     end
     -- วาดป้ายข้อมูลสำหรับ NPC และ บอส
     local activeNpcs = {}
-    if Hub.Flags.NpcESP or Hub.Flags.BossESP then
+    if Hub.Flags.NpcESP or Hub.Flags.BossESP or (Hub.Flags.Radar and Hub.Flags.RadarNpc) then
         for _, item in ipairs(Hub.NpcTargets or {}) do
             local targetObj = item.model or item.part
             local showThis = (item.boss and Hub.Flags.BossESP) or (not item.boss and Hub.Flags.NpcESP)
@@ -573,6 +578,187 @@ local function updateESP()
             pcall(function() data.hl:Destroy() end)
             pcall(function() data.bb:Destroy() end)
             Hub.NpcESP[targetObj] = nil
+        end
+    end
+end
+
+-- ===== เรด้ารอบตัว (2D Radar) =====
+local radarGui, radarFrame
+local radarDots = {}
+
+do
+    local sg = Instance.new("ScreenGui")
+    sg.Name = randomInternalName()
+    sg.ResetOnSpawn = false
+    sg.IgnoreGuiInset = true
+    sg.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+
+    local frame = Instance.new("Frame")
+    frame.Name = randomInternalName()
+    frame.AnchorPoint = Vector2.new(0, 0)
+    frame.Position = UDim2.new(0, 24, 0, 90)
+    frame.Size = UDim2.fromOffset(Hub.Flags.RadarSize, Hub.Flags.RadarSize)
+    frame.BackgroundColor3 = Color3.fromRGB(15, 18, 24)
+    frame.BackgroundTransparency = 0.35
+    frame.BorderSizePixel = 0
+    frame.ClipsDescendants = true
+    frame.Visible = false
+    frame.Parent = sg
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = frame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1.5
+    stroke.Color = Color3.fromRGB(255, 255, 255)
+    stroke.Transparency = 0.35
+    stroke.Parent = frame
+
+    -- เส้นกากบาทบอกทิศ
+    local hLine = Instance.new("Frame")
+    hLine.Size = UDim2.new(1, 0, 0, 1)
+    hLine.Position = UDim2.fromScale(0, 0.5)
+    hLine.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    hLine.BackgroundTransparency = 0.82
+    hLine.BorderSizePixel = 0
+    hLine.Parent = frame
+
+    local vLine = Instance.new("Frame")
+    vLine.Size = UDim2.new(0, 1, 1, 0)
+    vLine.Position = UDim2.fromScale(0.5, 0)
+    vLine.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    vLine.BackgroundTransparency = 0.82
+    vLine.BorderSizePixel = 0
+    vLine.Parent = frame
+
+    -- จุดตรงกลาง (ตัวเรา)
+    local selfDot = Instance.new("Frame")
+    selfDot.Size = UDim2.fromOffset(6, 6)
+    selfDot.AnchorPoint = Vector2.new(0.5, 0.5)
+    selfDot.Position = UDim2.fromScale(0.5, 0.5)
+    selfDot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    selfDot.BorderSizePixel = 0
+    selfDot.ZIndex = 5
+    selfDot.Parent = frame
+
+    local selfCorner = Instance.new("UICorner")
+    selfCorner.CornerRadius = UDim.new(1, 0)
+    selfCorner.Parent = selfDot
+
+    radarGui = sg
+    radarFrame = frame
+    Hub.Drawings.radarGui = sg
+end
+
+local function getRadarDot(key, color, sizePx)
+    local dot = radarDots[key]
+    if not dot or not dot.Parent then
+        dot = Instance.new("Frame")
+        dot.AnchorPoint = Vector2.new(0.5, 0.5)
+        dot.BorderSizePixel = 0
+        dot.ZIndex = 3
+        dot.Parent = radarFrame
+
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(1, 0)
+        c.Parent = dot
+
+        radarDots[key] = dot
+    end
+    dot.Size = UDim2.fromOffset(sizePx, sizePx)
+    dot.BackgroundColor3 = color
+    return dot
+end
+
+local function updateRadar()
+    if not radarFrame then return end
+    if not Hub.Running or not Hub.Flags.Radar or Hub.Flags.PanicState then
+        radarFrame.Visible = false
+        return
+    end
+
+    local cam = Workspace.CurrentCamera
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not cam or not myRoot then
+        radarFrame.Visible = false
+        return
+    end
+
+    radarFrame.Visible = true
+    radarFrame.Size = UDim2.fromOffset(Hub.Flags.RadarSize, Hub.Flags.RadarSize)
+
+    -- คำนวณมุมหันหน้าของกล้องบนระนาบพื้น (XZ)
+    local look = cam.CFrame.LookVector
+    local yaw = math.atan2(-look.X, -look.Z)
+    local cosYaw = math.cos(yaw)
+    local sinYaw = math.sin(yaw)
+
+    local myPos = myRoot.Position
+    local maxRange = math.max(Hub.Flags.RadarRange, 10)
+    local usedKeys = {}
+
+    local function plotPoint(key, worldPos, color, sizePx)
+        local dx = worldPos.X - myPos.X
+        local dz = worldPos.Z - myPos.Z
+        local dist2D = math.sqrt(dx * dx + dz * dz)
+        if dist2D > maxRange then return end
+
+        -- หมุนพิกัดให้สัมพันธ์กับทิศกล้อง (ด้านบนเรดาร์ = ด้านหน้ากล้อง)
+        local rx = (dx * cosYaw - dz * sinYaw) / maxRange
+        local rz = (dx * sinYaw + dz * cosYaw) / maxRange
+
+        local nx = math.clamp(0.5 + rx * 0.46, 0.04, 0.96)
+        local ny = math.clamp(0.5 + rz * 0.46, 0.04, 0.96)
+
+        local dot = getRadarDot(key, color, sizePx)
+        dot.Position = UDim2.fromScale(nx, ny)
+        dot.Visible = true
+        usedKeys[key] = true
+    end
+
+    -- 1. ผู้เล่นคนอื่น
+    if Hub.Flags.RadarPlayers then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then
+                local char = p.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if char and hum and hum.Health > 0 and hrp then
+                    local sameTeam = Hub.Flags.TeamCheck and (LocalPlayer.Team ~= nil and p.Team == LocalPlayer.Team)
+                    local color = sameTeam and Color3.fromRGB(80, 180, 255) or Color3.fromRGB(255, 65, 65)
+                    plotPoint(p, hrp.Position, color, 6)
+                end
+            end
+        end
+    end
+
+    -- 2. ซอมบี้และบอส
+    if Hub.Flags.RadarNpc then
+        for _, item in ipairs(Hub.NpcTargets or {}) do
+            local obj = item.model or item.part
+            if obj and obj.Parent then
+                local root = item.model and (item.model:FindFirstChild("HumanoidRootPart") or item.model.PrimaryPart or item.model:FindFirstChildWhichIsA("BasePart")) or item.part
+                local hum = item.model and item.model:FindFirstChildOfClass("Humanoid")
+                if root and (hum == nil or hum.Health > 0) then
+                    local color = item.boss and Color3.fromRGB(255, 215, 0) or Color3.fromRGB(70, 230, 110)
+                    local sizePx = item.boss and 8 or 4
+                    plotPoint(obj, root.Position, color, sizePx)
+                end
+            end
+        end
+    end
+
+    -- ซ่อนจุดที่ออกนอกระยะหรือตายแล้ว
+    for k, dot in pairs(radarDots) do
+        if not usedKeys[k] then
+            if not k or not k.Parent then
+                pcall(function() dot:Destroy() end)
+                radarDots[k] = nil
+            else
+                dot.Visible = false
+            end
         end
     end
 end
@@ -935,6 +1121,8 @@ local function applyStreamproof(enabled)
 
     if Hub.Drawings.fovGui then pcall(function() Hub.Drawings.fovGui.Parent = targetParent end) end
     if espFolder then pcall(function() espFolder.Parent = targetParent end) end
+    if radarGui then pcall(function() radarGui.Parent = targetParent end) end
+
 
     for _, gui in ipairs(hiddenRoot:GetChildren()) do
         if gui:IsA("ScreenGui") and (gui.Name:find("ZYROX") or gui.Name:find("QQQ")) then
@@ -1030,6 +1218,7 @@ end
 task.spawn(function()
     while Hub.Running do
         pcall(updateESP)
+        pcall(updateRadar)
         task.wait(0.05)
     end
 end)
@@ -1608,6 +1797,45 @@ local function BuildESP(window)
         Title = T("ESP", "ESP"),
         Content = "แสดงชื่อ ระยะทาง หลอดเลือด และกล่องรอบตัวผู้เล่นที่ยังมีชีวิต\nESP shows name, distance, health bar and box for alive players.",
     })
+
+local radarBox = tab:AddRightGroupbox(T("2D Radar", "เรด้ารอบตัว (2D Radar)"), "eye")
+
+    Widget(radarBox, "AddToggle", {
+        Name = T("Enable Radar", "เปิดเรด้ารอบตัว"),
+        Text = T("Enable Radar", "เปิดเรด้ารอบตัว"),
+        Default = Hub.Flags.Radar,
+        Callback = function(v) Hub.Flags.Radar = v end,
+    })
+
+    Widget(radarBox, "AddToggle", {
+        Name = T("Show Players on Radar", "แสดงผู้เล่นบนเรดาร์ (สีแดง)"),
+        Text = T("Show Players on Radar", "แสดงผู้เล่นบนเรดาร์ (สีแดง)"),
+        Default = Hub.Flags.RadarPlayers,
+        Callback = function(v) Hub.Flags.RadarPlayers = v end,
+    })
+
+    Widget(radarBox, "AddToggle", {
+        Name = T("Show NPC / Boss on Radar", "แสดงซอมบี้ & บอส (เขียว/ทอง)"),
+        Text = T("Show NPC / Boss on Radar", "แสดงซอมบี้ & บอส (เขียว/ทอง)"),
+        Default = Hub.Flags.RadarNpc,
+        Callback = function(v) Hub.Flags.RadarNpc = v end,
+    })
+
+    Widget(radarBox, "AddSlider", {
+        Name = T("Radar Range", "ระยะสแกนเรดาร์ (ม.)"),
+        Text = T("Radar Range", "ระยะสแกนเรดาร์ (ม.)"),
+        Min = 100, Max = 1000, Step = 50, Rounding = 0,
+        Default = Hub.Flags.RadarRange,
+        Callback = function(v) Hub.Flags.RadarRange = v end,
+    })
+
+    Widget(radarBox, "AddSlider", {
+        Name = T("Radar Size", "ขนาดวงเรดาร์บนจอ"),
+        Text = T("Radar Size", "ขนาดวงเรดาร์บนจอ"),
+        Min = 100, Max = 260, Step = 10, Rounding = 0,
+        Default = Hub.Flags.RadarSize,
+        Callback = function(v) Hub.Flags.RadarSize = v end,
+    })
 end
 
 local function BuildNpcTab(window)
@@ -1933,6 +2161,8 @@ local function Unload()
         end)
     end
     pcall(setCatalogPatch, false)
+    if radarGui then pcall(function() radarGui:Destroy() end) end
+    table.clear(radarDots)
     for _, dr in pairs(Hub.Drawings) do
         pcall(function() dr:Remove() end)
         pcall(function() dr:Destroy() end)
