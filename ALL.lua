@@ -11,14 +11,48 @@ local LocalPlayer = Players.LocalPlayer
 local environment = getgenv and getgenv() or _G
 
 pcall(function()
+    local isCaller = checkcaller or function() return false end
+
+    -- 1. ปิดการส่ง Error Log ของสคริปต์ไปยังระบบตรวจจับ
+    pcall(function()
+        local ScriptContext = game:GetService("ScriptContext")
+        if type(getconnections) == "function" then
+            for _, conn in ipairs(getconnections(ScriptContext.Error)) do
+                pcall(function() conn:Disable() end)
+            end
+        end
+    end)
+
+    -- 2. Hook __namecall: กันเตะ (Kick), ตัดแรงดีด (WarZRecoilKick), บล็อก Remote รายงาน
     if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
         local BLOCKED_REMOTES = {
-            "log", "report", "anticheat", "ac_", "detect", "ban", "kick", "flag", "telemetry", "security"
+            "log", "report", "anticheat", "ac_", "detect", "ban", "kick", "flag", "telemetry", "security", "cheat", "exploit"
         }
         local oldNamecall
         oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             local method = getnamecallmethod()
-            if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" then
+
+            -- กันคำสั่ง LocalPlayer:Kick() ฝั่ง Client
+            if not isCaller() and self == LocalPlayer and (method == "Kick" or method == "kick") then
+                if not Hub or not Hub.Flags or Hub.Flags.AntiDetect ~= false then
+                    return nil
+                end
+            end
+
+            -- ตัดแรงดีดปืน WarZRecoilKick
+            if method == "SetAttribute" and not isCaller() and Hub and Hub.Flags and Hub.Flags.NoRecoil then
+                local args = table.pack(...)
+                if args.n >= 2 and args[1] == "WarZRecoilKick" then
+                    local v = args[2]
+                    if typeof(v) == "Vector2" then
+                        args[2] = v * (Hub.Flags.RecoilScale or 0)
+                        return oldNamecall(self, table.unpack(args, 1, args.n))
+                    end
+                end
+            end
+
+            -- บล็อก Remote ส่งข้อมูลตรวจจับ
+            if not isCaller() and (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" then
                 local rName = self.Name:lower()
                 for _, word in ipairs(BLOCKED_REMOTES) do
                     if rName:find(word, 1, true) then
@@ -26,6 +60,7 @@ pcall(function()
                     end
                 end
             end
+
             return oldNamecall(self, ...)
         end)
     end
@@ -151,6 +186,12 @@ Hub.Flags = {
     Streamproof = true,
     AntiAFK = true,
     PanicState = false,
+    NoRecoil = false,
+    RecoilScale = 0,
+    NoSpread = false,
+    SpreadScale = 0,
+    CatalogPatch = false,
+    AntiDetect = true,
 }
 
 local aimKey = Enum.KeyCode.E
@@ -536,6 +577,75 @@ local function updateESP()
     end
 end
 
+-- ===== No Spread & ItemCatalog (WARZ 66Z) =====
+local BallisticsMod, origSpread, origRotate
+local catalogSaved = {}
+
+do
+    local ok, mod = pcall(function()
+        return require(game:GetService("ReplicatedStorage").WarZSession.Ballistics)
+    end)
+    if ok and type(mod) == "table" then
+        BallisticsMod = mod
+        origSpread = mod.spread
+        origRotate = mod.rotateSpread
+
+        if type(origSpread) == "function" then
+            mod.spread = function(...)
+                local v = origSpread(...)
+                if Hub.Running and Hub.Flags.NoSpread then
+                    return v * (Hub.Flags.SpreadScale or 0)
+                end
+                return v
+            end
+        end
+
+        if type(origRotate) == "function" then
+            mod.rotateSpread = function(dir, yaw, pitch, roll)
+                if Hub.Running and Hub.Flags.NoSpread then
+                    local s = Hub.Flags.SpreadScale or 0
+                    return origRotate(dir, (yaw or 0) * s, (pitch or 0) * s, (roll or 0) * s)
+                end
+                return origRotate(dir, yaw, pitch, roll)
+            end
+        end
+    end
+end
+
+local function setCatalogPatch(on)
+    Hub.Flags.CatalogPatch = on
+    local ok, Catalog = pcall(function()
+        return require(game:GetService("ReplicatedStorage").WarZSession.ItemCatalog)
+    end)
+    if not ok or type(Catalog) ~= "table" then return end
+
+    if on then
+        if #catalogSaved > 0 then return end
+        local seen = {}
+        local function walk(t, depth)
+            if type(t) ~= "table" or depth > 5 or seen[t] then return end
+            seen[t] = true
+            for k, v in pairs(t) do
+                if type(v) == "number" then
+                    local lk = string.lower(tostring(k))
+                    if lk == "recoil" or lk == "spread" or lk == "spreadincrease" or lk == "spreadmin" then
+                        catalogSaved[#catalogSaved + 1] = { t = t, k = k, v = v }
+                        t[k] = 0
+                    end
+                elseif type(v) == "table" then
+                    walk(v, depth + 1)
+                end
+            end
+        end
+        walk(Catalog, 0)
+    else
+        for _, s in ipairs(catalogSaved) do
+            pcall(function() s.t[s.k] = s.v end)
+        end
+        table.clear(catalogSaved)
+    end
+end
+
 -- ===== เป้า =====
 local function isShieldPart(part)
     if not part then return false end
@@ -657,30 +767,31 @@ local function findTarget(cam)
             local pos = part.Position + Vector3.new(0, Hub.Flags.HeightOffset, 0)
             local dist = (pos - camPos).Magnitude
             if dist <= Hub.Flags.MaxDist then
-                if Hub.Flags.Prediction then
+                                if Hub.Flags.Prediction then
                     local root = cand.obj:IsA("Model") and (cand.obj:FindFirstChild("HumanoidRootPart") or part) or part
                     local vel = part.AssemblyLinearVelocity
-                    if vel.Magnitude < 0.1 and root then
+                    if vel.Magnitude < 0.05 and root then
                         vel = root.AssemblyLinearVelocity
                     end
-                    pos = pos + vel * (dist / math.max(Hub.Flags.BulletSpeed, 1))
+                    local travelTime = dist / math.max(Hub.Flags.BulletSpeed, 1)
+                    pos = pos + (vel * travelTime)
                 end
 
                 local sp, onScreen = cam:WorldToViewportPoint(pos)
                 if onScreen and sp.Z > 0 then
                     local screenPos = Vector2.new(sp.X, sp.Y)
                     local err = (screenPos - center).Magnitude
-                    if err <= fovR then
+                    local isCurrentSticky = (Hub.Flags.Sticky and stickyTarget == cand.key)
+                    local effectiveFov = isCurrentSticky and (fovR * 1.35) or fovR
+
+                    if err <= effectiveFov then
                         local ok = true
                         if Hub.Flags.WallCheck then
                             local res = Workspace:Raycast(camPos, pos - camPos, rp)
                             ok = (res == nil)
                         end
                         if ok then
-                            local score = err
-                            if Hub.Flags.Sticky and stickyTarget == cand.key then
-                                score = err - 1000000
-                            end
+                            local score = isCurrentSticky and (err - 1000000) or err
                             if score < bestScore then
                                 bestScore = score
                                 best = { player = cand.key, screen = screenPos, worldPos = pos, err = err }
@@ -702,47 +813,54 @@ local function consumeInt(v)
 end
 
 local jitterSeed = 0
+local lastAimTick = os.clock()
+
 local function aimStep(cam, target)
-    local pullStrength = Hub.Flags.Smooth
+    local now = os.clock()
+    local dt = math.clamp(now - lastAimTick, 1 / 240, 1 / 20)
+    lastAimTick = now
+
+    local pullStrength = math.clamp(Hub.Flags.Smooth, 0.05, 1.0)
     if Hub.Flags.GameMode == "โหมด 1" then
         pullStrength = math.clamp(Hub.Flags.Smooth, 0.25, 0.45)
     elseif Hub.Flags.GameMode == "โหมด 2" then
-        pullStrength = math.clamp(Hub.Flags.Smooth, 0.60, 0.85)
+        pullStrength = math.clamp(Hub.Flags.Smooth, 0.55, 0.80)
     end
 
-    -- สร้างแรงสั่นมือธรรมชาติเล็กน้อย ป้องกันการล็อคพิกัดเดิมเป๊ะ
-    jitterSeed = jitterSeed + 0.18
-    local humanJitter = Vector3.new(
-        math.sin(jitterSeed * 1.7) * 0.06,
-        math.cos(jitterSeed * 2.3) * 0.05,
-        math.sin(jitterSeed * 1.3) * 0.06
-    )
-
+    -- โหมดมือถือ: ใช้ Exponential Smoothing อิง deltaTime ให้นุ่มหนึบไม่ดีดแข็ง
     if Hub.Flags.MobileMode and target.worldPos then
         local camPos = cam.CFrame.Position
-        local goalCFrame = CFrame.lookAt(camPos, target.worldPos + humanJitter)
-        local mobileSpeed = (Hub.Flags.GameMode == "ปกติ") and math.clamp(Hub.Flags.CameraLerp, 0.08, 0.35) or pullStrength
-        cam.CFrame = cam.CFrame:Lerp(goalCFrame, math.clamp(mobileSpeed, 0.05, 0.45))
+        local goalCFrame = CFrame.lookAt(camPos, target.worldPos)
+        local rawSpeed = (Hub.Flags.GameMode == "ปกติ")
+            and math.clamp(Hub.Flags.CameraLerp, 0.05, 1.0)
+            or pullStrength
+
+        -- แปลงค่า 0.05 - 1.0 เป็นความหนึบที่สมูท (ไม่วาบ 100% ในเฟรมเดียว)
+        local stiffness = 6 + (rawSpeed * 22)
+        local alpha = 1 - math.exp(-stiffness * dt)
+        cam.CFrame = cam.CFrame:Lerp(goalCFrame, math.clamp(alpha, 0.04, 0.65))
         return
     end
 
+    -- โหมดคอม: ดึงเข้าหัวนุ่มๆ และชะลอแรงกระชากเมื่อเข้าใกล้จุดกึ่งกลาง
     local center = cam.ViewportSize * 0.5
-    local err = (target.screen + Vector2.new(humanJitter.X * 18, humanJitter.Y * 18)) - center
+    local err = target.screen - center
+    local distPx = err.Magnitude
 
-    -- Deadzone: เมื่อเป้าอยู่กลางหัวแล้ว (ห่างไม่เกิน 2.5 พิกเซล) ให้ปล่อยมือธรรมชาติ
-    if err.Magnitude <= 2.5 then
+    if distPx <= 0.8 then
         acc = Vector2.zero
         return
     end
 
-    -- ลดความเร็วตอนเข้าใกล้เป้า (Ease-Out) เหมือนคนสะบัดเมาส์แล้วชะลอหยุด
-    local distFactor = math.clamp(err.Magnitude / math.max(Hub.Flags.FOV, 1), 0.35, 1.0)
-    local speed = math.clamp(pullStrength, 0.05, 0.85) * 0.55 * distFactor
-    local want = err * speed
+    -- Soft Ease-In/Out: ยิ่งใกล้หัว ยิ่งประคองนุ่ม ไม่กระตุกแข็ง
+    local baseRate = 5 + (pullStrength * 18)
+    local nearFactor = math.clamp(distPx / 45, 0.45, 1.0)
+    local alpha = 1 - math.exp(-(baseRate * nearFactor) * dt)
+    local want = err * math.clamp(alpha, 0.05, 0.55)
 
-    -- จำกัดความเร็วสะบัดสูงสุดต่อเฟรม ไม่ให้เกิดอาการ Snap ข้ามจอ
+    -- จำกัดความเร็วสูงสุดต่อเฟรมให้ดูเป็นธรรมชาติ
     local wm = want.Magnitude
-    if wm > 85 then want = want.Unit * 85 end
+    if wm > 65 then want = want.Unit * 65 end
 
     acc = acc + want
     local mx = consumeInt(acc.X)
@@ -1541,8 +1659,8 @@ local function BuildNpcTab(window)
 end
 
 local function BuildMoveAutoTab(window)
-    local tab = window:AddTab(T("Move & Auto", "เดินเร็ว & ปั้มยาออโต้"), "star", T("Speed & Auto Trigger", "ความเร็วและระบบอัตโนมัติ"))
-    local left = tab:AddLeftGroupbox(T("Movement", "เดินเร็ว"), "star")
+    local tab = window:AddTab(T("Move & Auto", "ฟังชั่นเพิ่มเติม"), "star", T("Speed & Auto Trigger", "ความเร็วและระบบอัตโนมัติ"))
+    local left = tab:AddLeftGroupbox(T("Movement", "ฟังชั่นเพิ่มเติม"), "star")
     local right = tab:AddRightGroupbox(T("Auto Action", "ระบบอัตโนมัติ"), "eye")
 
     Widget(left, "AddSlider", {
@@ -1585,6 +1703,15 @@ local function BuildMoveAutoTab(window)
         Callback = function() togglePanicMode() end,
     })
 
+    Widget(left, "AddToggle", {
+        Name = T("Anti-Detect & Anti-Kick", "ระบบป้องกันการตรวจจับ / กันเตะ"),
+        Text = T("Anti-Detect & Anti-Kick", "ระบบป้องกันการตรวจจับ / กันเตะ"),
+        Description = "ปลอมค่า WalkSpeed, กันคำสั่ง Kick ฝั่ง Client และปิด Error Log",
+        Desc = "ปลอมค่า WalkSpeed, กันคำสั่ง Kick ฝั่ง Client และปิด Error Log",
+        Default = Hub.Flags.AntiDetect,
+        Callback = function(v) Hub.Flags.AntiDetect = v end,
+    })
+
     Widget(left, "AddButton", {
         Name = T("Unload Script", "ปิดและล้างสคริปต์ออกจากเกม"),
         Text = T("Unload Script", "ปิดและล้างสคริปต์ออกจากเกม"),
@@ -1616,6 +1743,60 @@ local function BuildMoveAutoTab(window)
         Values = { "None", "One", "Two", "Three", "Four", "Five", "H", "X", "Z" },
         Default = "None",
         Callback = function(v) Hub.Flags.AutoHealKey = v end,
+    })
+        local combatBox = tab:AddRightGroupbox(T("No Recoil / No Spread", "ลดแรงดีด & ลดกระสุนกระจาย"), "star")
+
+    Widget(combatBox, "AddToggle", {
+        Name = T("No Recoil (WarZ)", "ลดแรงดีดปืน (No Recoil)"),
+        Text = T("No Recoil (WarZ)", "ลดแรงดีดปืน (No Recoil)"),
+        Description = "ตัดแรงดีด WarZRecoilKick ที่กล้องรับ",
+        Desc = "ตัดแรงดีด WarZRecoilKick ที่กล้องรับ",
+        Default = Hub.Flags.NoRecoil,
+        Callback = function(v) Hub.Flags.NoRecoil = v end,
+    })
+
+    Widget(combatBox, "AddSlider", {
+        Name = T("Recoil Scale", "ตัวคูณแรงดีด (0 = นิ่งสนิท)"),
+        Text = T("Recoil Scale", "ตัวคูณแรงดีด (0 = นิ่งสนิท)"),
+        Min = 0, Max = 1, Step = 0.05, Rounding = 2,
+        Default = Hub.Flags.RecoilScale,
+        Callback = function(v) Hub.Flags.RecoilScale = v end,
+    })
+
+    Widget(combatBox, "AddToggle", {
+        Name = T("No Spread (Ballistics)", "ลดกระสุนกระจาย (No Spread)"),
+        Text = T("No Spread (Ballistics)", "ลดกระสุนกระจาย (No Spread)"),
+        Description = "ล็อคกลุ่มกระสุนไม่ให้บาน",
+        Desc = "ล็อคกลุ่มกระสุนไม่ให้บาน",
+        Default = Hub.Flags.NoSpread,
+        Callback = function(v) Hub.Flags.NoSpread = v end,
+    })
+
+    Widget(combatBox, "AddSlider", {
+        Name = T("Spread Scale", "ตัวคูณการกระจาย (0 = ยิงตรงจุด)"),
+        Text = T("Spread Scale", "ตัวคูณการกระจาย (0 = ยิงตรงจุด)"),
+        Min = 0, Max = 1, Step = 0.05, Rounding = 2,
+        Default = Hub.Flags.SpreadScale,
+        Callback = function(v) Hub.Flags.SpreadScale = v end,
+    })
+
+    Widget(combatBox, "AddToggle", {
+        Name = T("Deep ItemCatalog Patch", "แก้ค่าปืนใน ItemCatalog (ลึก)"),
+        Text = T("Deep ItemCatalog Patch", "แก้ค่าปืนใน ItemCatalog (ลึก)"),
+        Description = "ปรับค่า recoil/spread ในคลังไอเทมเป็น 0",
+        Desc = "ปรับค่า recoil/spread ในคลังไอเทมเป็น 0",
+        Default = Hub.Flags.CatalogPatch,
+        Callback = function(v) pcall(setCatalogPatch, v) end,
+    })
+
+    Widget(combatBox, "AddButton", {
+        Name = T("Reset Recoil / Spread Scale", "รีเซ็ตตัวคูณเป็น 0"),
+        Text = T("Reset Recoil / Spread Scale", "รีเซ็ตตัวคูณเป็น 0"),
+        Callback = function()
+            Hub.Flags.RecoilScale = 0
+            Hub.Flags.SpreadScale = 0
+            Notify("รีเซ็ตค่า Recoil / Spread เป็น 0 แล้ว")
+        end,
     })
 end
 
@@ -1745,6 +1926,13 @@ local function Unload()
     pcall(function() espFolder:Destroy() end)
     pcall(function() espBoxGui:Destroy() end)
     if environment.ZYROX_ESP_CLEANUP then pcall(environment.ZYROX_ESP_CLEANUP) end
+    if BallisticsMod then
+        pcall(function()
+            if origSpread then BallisticsMod.spread = origSpread end
+            if origRotate then BallisticsMod.rotateSpread = origRotate end
+        end)
+    end
+    pcall(setCatalogPatch, false)
     for _, dr in pairs(Hub.Drawings) do
         pcall(function() dr:Remove() end)
         pcall(function() dr:Destroy() end)
