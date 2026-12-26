@@ -1559,13 +1559,13 @@ local function v77(v299)
 		return 0 + 0;
 	end
 	local v300 = math.floor(math.abs(v299));
-	return function()
+	return (function()
 		if (v299 > (895 - (557 + 338))) then
 			return v300;
 		else
 			return -v300;
 		end
-	end();
+	end)();
 end
 local v78 = 0 + 0;
 local v79 = os.clock();
