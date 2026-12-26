@@ -517,7 +517,6 @@ end
 if v7._rbx_esp_slot then
 	pcall(v7._rbx_esp_slot);
 end
-end
 local v43 = Instance.new("Folder");
 v43.Name = v42();
 v43.Parent = (gethui and gethui()) or game:GetService("CoreGui");
