@@ -1554,13 +1554,13 @@ local function v70(v354)
 	local v356;
 	while true do
 		if (v355 == (1403 - (832 + 570))) then
-			return function()
+			return (function()
 				if (v354 > (0 + 0)) then
 					return v356;
 				else
 					return -v356;
 				end
-			end();
+			end)();
 		end
 		if (v355 == 0) then
 			if (math.abs(v354) < (1 + 0)) then
