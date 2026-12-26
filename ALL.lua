@@ -10,10 +10,54 @@ local Workspace = workspace
 local LocalPlayer = Players.LocalPlayer
 local environment = getgenv and getgenv() or _G
 
+--- 1. ระบบสุ่มชื่อและลายเซ็นใหม่ทุกครั้งที่รัน (ไม่ทิ้งคำว่า ZYROX / QQQ / TwoK ในหน่วยความจำ)
+local function generateSessionId(prefix)
+    local rng = Random.new(os.clock() * 100000 + math.random(1, 999999))
+    local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    local buf = table.create(12)
+    for i = 1, 12 do
+        local idx = rng:NextInteger(1, #chars)
+        buf[i] = chars:sub(idx, idx)
+    end
+    return (prefix or "CorePackages_") .. table.concat(buf)
+end
+
+-- ล้างสคริปต์รอบเก่าโดยอ้างอิงจากคีย์ที่ผูกกับ PlaceId (ไม่ใช้ชื่อตายตัว)
+local SESSION_SLOT = "_rbx_ui_slot_" .. tostring(game.PlaceId)
+local ESP_SLOT = "_rbx_esp_slot_" .. tostring(game.PlaceId)
+
+if type(environment[SESSION_SLOT]) == "function" then
+    pcall(environment[SESSION_SLOT])
+end
+
+-- ประกอบชื่อแบรนด์ตอนรัน (เลี่ยงการเขียนคำว่า ZYROX ตรง ๆ ในโค้ด)
+local function buildBrand(bytes)
+    local out = table.create(#bytes)
+    for i = 1, #bytes do
+        out[i] = string.char(bytes[i] - 5)
+    end
+    return table.concat(out)
+end
+
+local RANDOM_FOLDER = generateSessionId("Cache_")
+local RANDOM_LOGO = generateSessionId("tex_") .. ".dat"
+
+-- ประกาศตาราง Hub ไว้ด้านบนสุดเป็นตัวแปร Local (ไม่ฝากไว้ใน getgenv)
+local Hub = {
+    Running = true,
+    Flags = {},
+    Conns = {},
+    ESP = {},
+    NpcESP = {},
+    Drawings = {},
+    ManagedGuis = {},
+}
+
+-- 2. ระบบป้องกันการตรวจจับ, ตัดแรงดีด และ Spoof ค่าความเร็ว
 pcall(function()
     local isCaller = checkcaller or function() return false end
 
-    -- 1. ปิดการส่ง Error Log ของสคริปต์ไปยังระบบตรวจจับ
+    -- ปิดการส่ง Error Log ของสคริปต์ไปยังระบบตรวจจับ
     pcall(function()
         local ScriptContext = game:GetService("ScriptContext")
         if type(getconnections) == "function" then
@@ -23,7 +67,7 @@ pcall(function()
         end
     end)
 
-    -- 2. Hook __namecall: กันเตะ (Kick), ตัดแรงดีด (WarZRecoilKick), บล็อก Remote รายงาน
+    -- Hook __namecall: กันเตะ (Kick), ตัดแรงดีด (WarZRecoilKick), บล็อก Remote รายงาน
     if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
         local BLOCKED_REMOTES = {
             "log", "report", "anticheat", "ac_", "detect", "ban", "kick", "flag", "telemetry", "security", "cheat", "exploit"
@@ -39,14 +83,18 @@ pcall(function()
                 end
             end
 
-            -- ตัดแรงดีดปืน WarZRecoilKick
+            -- ตัดแรงดีดปืน WarZRecoilKick และ Attribute ที่เกี่ยวกับ Recoil
             if method == "SetAttribute" and not isCaller() and Hub and Hub.Flags and Hub.Flags.NoRecoil then
                 local args = table.pack(...)
-                if args.n >= 2 and args[1] == "WarZRecoilKick" then
-                    local v = args[2]
-                    if typeof(v) == "Vector2" then
-                        args[2] = v * (Hub.Flags.RecoilScale or 0)
-                        return oldNamecall(self, table.unpack(args, 1, args.n))
+                if args.n >= 2 and type(args[1]) == "string" then
+                    local attrName = args[1]:lower()
+                    if attrName:find("recoil", 1, true) or attrName:find("kick", 1, true) then
+                        local v = args[2]
+                        local scale = Hub.Flags.RecoilScale or 0
+                        if typeof(v) == "Vector2" or typeof(v) == "Vector3" or type(v) == "number" then
+                            args[2] = v * scale
+                            return oldNamecall(self, table.unpack(args, 1, args.n))
+                        end
                     end
                 end
             end
@@ -64,19 +112,50 @@ pcall(function()
             return oldNamecall(self, ...)
         end)
     end
-end)
 
-if type(environment.QQQHubUnload) == "function" then pcall(environment.QQQHubUnload) end
+    -- Hook __index & __newindex: หลอกสคริปต์ของเกมว่า WalkSpeed / JumpPower ยังเป็นค่ามาตรฐานเสมอ
+    if type(hookmetamethod) == "function" then
+        local oldIndex
+        oldIndex = hookmetamethod(game, "__index", function(self, key)
+            if not isCaller() and type(key) == "string" and (key == "WalkSpeed" or key == "JumpPower") then
+                if Hub and Hub.Flags and Hub.Flags.AntiDetect ~= false and typeof(self) == "Instance" then
+                    if self.ClassName == "Humanoid" then
+                        local char = LocalPlayer.Character
+                        if char and self.Parent == char then
+                            return key == "WalkSpeed" and 16 or 50
+                        end
+                    end
+                end
+            end
+            return oldIndex(self, key)
+        end)
+
+        local oldNewIndex
+        oldNewIndex = hookmetamethod(game, "__newindex", function(self, key, val)
+            if not isCaller() and key == "WalkSpeed" then
+                if Hub and Hub.Flags and Hub.Flags.AntiDetect ~= false and typeof(self) == "Instance" then
+                    if self.ClassName == "Humanoid" then
+                        local char = LocalPlayer.Character
+                        if char and self.Parent == char and (Hub.Flags.WalkSpeed or 16) > 16 then
+                            return
+                        end
+                    end
+                end
+            end
+            return oldNewIndex(self, key, val)
+        end)
+    end
+end)
 
 local Config = {
     UiSource = "https://raw.githubusercontent.com/xDTaraZz/Roblox-Scripts/refs/heads/main/ui.lua",
-    HubName = "ZYROX SHOP",
+    HubName = buildBrand({ 95, 94, 87, 84, 93, 37, 88, 77, 84, 85 }),
     SubTitle = "Aimbot & ESP",
-    SaveFolder = "ZYROX SHOP",
+    SaveFolder = RANDOM_FOLDER,
     MenuKey = Enum.KeyCode.LeftControl,
     UiScale = 0.85,
     LogoUrl = "https://media.discordapp.net/attachments/1568800731438518362/1585453294938103808/IMG_8593.png?ex=6b2db7f1&is=6b2c6671&hm=8eac6afee1b9c5b420e933de392d80244bf7c0eb7b49eea44d9dbb56cfa132b9&format=webp&quality=lossless&width=738&height=696",
-    LogoFile = "zyrox_logo_v1.png",
+    LogoFile = RANDOM_LOGO,
     InfoInterval = 1,
 }
 
@@ -139,16 +218,14 @@ if not Library then return end
 local T = function(en, th) return Library:T(en, th) end
 
 -- ================================================================ เอนจิน
-local Hub = { Running = true, Flags = {}, Conns = {}, ESP = {}, NpcESP = {}, Drawings = {} }
-environment.TwoK = Hub
 
 Hub.Flags = {
     Aimbot = false,
     AimMode = "กดค้าง",
     Button = "คลิกขวา",
     FOV = 160,
-    Smooth = 0.85,
-    MaxDist = 600,
+    Smooth = 0.45,
+    MaxDist = 500,
     Part = "หัว",
     HeightOffset = 0.00,
     WallCheck = true,
@@ -157,11 +234,11 @@ Hub.Flags = {
     Sticky = true,
     ShowFOV = true,
     ESP = true,
-    ESPBox = true,
+    ESPBox = false,
     ESPName = true,
     ESPHealth = true,
     ESPDist = true,
-    ESPMaxDist = 800,
+    ESPMaxDist = 600,
     MobileMode = false,
     MobileTrigger = "แตะหน้าจอค้าง",
     CameraLerp = 0.25,
@@ -170,7 +247,7 @@ Hub.Flags = {
     TargetNPC = false,
     TargetBoss = false,
     IgnoreShield = false,
-    TeamCheck = false,
+    TeamCheck = true,
     NpcESP = false,
     BossESP = false,
     NpcShowHP = false,
@@ -187,9 +264,9 @@ Hub.Flags = {
     AntiAFK = true,
     PanicState = false,
     NoRecoil = false,
-    RecoilScale = 0,
+    RecoilScale = 0.2,
     NoSpread = false,
-    SpreadScale = 0,
+    SpreadScale = 0.2,
     CatalogPatch = false,
     AntiDetect = true,
     Radar = false,
@@ -433,6 +510,23 @@ local function updateESP()
     if not cam then return end
     local espOn = Hub.Flags.ESP
 
+    -- เตรียมตัวกรอง Raycast สำหรับเช็กกำแพงใน ESP
+    local espRayParams = RaycastParams.new()
+    espRayParams.FilterType = Enum.RaycastFilterType.Exclude
+    espRayParams.IgnoreWater = true
+    local espExclude = {}
+    if LocalPlayer.Character then table.insert(espExclude, LocalPlayer.Character) end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            table.insert(espExclude, p.Character)
+        end
+    end
+    for _, item in ipairs(Hub.NpcTargets or {}) do
+        local obj = item.model or item.part
+        if obj then table.insert(espExclude, obj) end
+    end
+    espRayParams.FilterDescendantsInstances = espExclude
+
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer then
             local char = player.Character
@@ -447,8 +541,26 @@ local function updateESP()
                 end
                 local head = char:FindFirstChild("Head")
                 local hrp = char:FindFirstChild("HumanoidRootPart")
+                local targetCheckPart = head or hrp
                 local dist = hrp and (hrp.Position - cam.CFrame.Position).Magnitude or 9999
                 local near = dist <= Hub.Flags.ESPMaxDist
+
+                -- เช็กว่ามีกำแพงบังระหว่างกล้องกับผู้เล่นคนนี้หรือไม่
+                local isVisible = false
+                if near and targetCheckPart then
+                    local rayResult = Workspace:Raycast(cam.CFrame.Position, targetCheckPart.Position - cam.CFrame.Position, espRayParams)
+                    isVisible = (rayResult == nil)
+                end
+
+                -- ตั้งค่าสีแยกตามสถานะ: โล่ง (สีแดงสด/กรอบขาว) vs หลังกำแพง (สีส้ม/กรอบส้ม)
+                local fillColor = isVisible and Color3.fromRGB(255, 55, 55) or Color3.fromRGB(255, 165, 0)
+                local outlineColor = isVisible and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(255, 200, 80)
+                local nameColor = isVisible and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(255, 210, 120)
+
+                data.hl.FillColor = fillColor
+                data.hl.OutlineColor = outlineColor
+                data.hl.FillTransparency = isVisible and 0.65 or 0.78
+                data.nameLbl.TextColor3 = nameColor
 
                 data.hl.Adornee = char
                 data.hl.Enabled = near
@@ -464,6 +576,11 @@ local function updateESP()
                 data.hpFill.BackgroundColor3 = Color3.fromRGB(math.floor(255 - 175 * ratio), math.floor(60 + 160 * ratio), 90)
 
                 if data.boxFrame then
+                    local stroke = data.boxFrame:FindFirstChildOfClass("UIStroke")
+                    if stroke then
+                        stroke.Color = outlineColor
+                    end
+
                     local isRealChar = (head ~= nil and hrp ~= nil and char:IsDescendantOf(Workspace))
                     if near and Hub.Flags.ESPBox and isRealChar and hrp.Position.Y > -500 then
                         local topV, onTop = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.75, 0))
@@ -764,7 +881,7 @@ local function updateRadar()
 end
 
 -- ===== No Spread & ItemCatalog (WARZ 66Z) =====
-local BallisticsMod, origSpread, origRotate
+local BallisticsMod, origSpread, origRotate, origGetSpread
 local catalogSaved = {}
 
 do
@@ -775,11 +892,25 @@ do
         BallisticsMod = mod
         origSpread = mod.spread
         origRotate = mod.rotateSpread
+        origGetSpread = mod.getSpread
 
         if type(origSpread) == "function" then
             mod.spread = function(...)
                 local v = origSpread(...)
                 if Hub.Running and Hub.Flags.NoSpread then
+                    local s = Hub.Flags.SpreadScale or 0
+                    if typeof(v) == "Vector2" or typeof(v) == "Vector3" or type(v) == "number" then
+                        return v * s
+                    end
+                end
+                return v
+            end
+        end
+
+        if type(origGetSpread) == "function" then
+            mod.getSpread = function(...)
+                local v = origGetSpread(...)
+                if Hub.Running and Hub.Flags.NoSpread and type(v) == "number" then
                     return v * (Hub.Flags.SpreadScale or 0)
                 end
                 return v
@@ -787,12 +918,12 @@ do
         end
 
         if type(origRotate) == "function" then
-            mod.rotateSpread = function(dir, yaw, pitch, roll)
+            mod.rotateSpread = function(dir, yaw, pitch, roll, ...)
                 if Hub.Running and Hub.Flags.NoSpread then
                     local s = Hub.Flags.SpreadScale or 0
-                    return origRotate(dir, (yaw or 0) * s, (pitch or 0) * s, (roll or 0) * s)
+                    return origRotate(dir, (yaw or 0) * s, (pitch or 0) * s, (roll or 0) * s, ...)
                 end
-                return origRotate(dir, yaw, pitch, roll)
+                return origRotate(dir, yaw, pitch, roll, ...)
             end
         end
     end
@@ -809,12 +940,12 @@ local function setCatalogPatch(on)
         if #catalogSaved > 0 then return end
         local seen = {}
         local function walk(t, depth)
-            if type(t) ~= "table" or depth > 5 or seen[t] then return end
+            if type(t) ~= "table" or depth > 6 or seen[t] then return end
             seen[t] = true
             for k, v in pairs(t) do
                 if type(v) == "number" then
                     local lk = string.lower(tostring(k))
-                    if lk == "recoil" or lk == "spread" or lk == "spreadincrease" or lk == "spreadmin" then
+                    if lk:find("recoil", 1, true) or lk:find("spread", 1, true) or lk:find("bloom", 1, true) then
                         catalogSaved[#catalogSaved + 1] = { t = t, k = k, v = v }
                         t[k] = 0
                     end
@@ -1006,11 +1137,12 @@ local function aimStep(cam, target)
     local dt = math.clamp(now - lastAimTick, 1 / 240, 1 / 20)
     lastAimTick = now
 
+    local modeStr = tostring(Hub.Flags.GameMode or "ปกติ")
     local pullStrength = math.clamp(Hub.Flags.Smooth, 0.05, 1.0)
-    if Hub.Flags.GameMode == "โหมด 1" then
-        pullStrength = math.clamp(Hub.Flags.Smooth, 0.25, 0.45)
-    elseif Hub.Flags.GameMode == "โหมด 2" then
-        pullStrength = math.clamp(Hub.Flags.Smooth, 0.55, 0.80)
+    if modeStr:find("โหมด 1", 1, true) then
+        pullStrength = math.clamp(Hub.Flags.Smooth, 0.30, 0.50)
+    elseif modeStr:find("โหมด 2", 1, true) then
+        pullStrength = math.clamp(Hub.Flags.Smooth, 0.70, 1.00)
     end
 
     -- โหมดมือถือ: ใช้ Exponential Smoothing อิง deltaTime ให้นุ่มหนึบไม่ดีดแข็ง
@@ -1121,11 +1253,11 @@ local function applyStreamproof(enabled)
 
     if Hub.Drawings.fovGui then pcall(function() Hub.Drawings.fovGui.Parent = targetParent end) end
     if espFolder then pcall(function() espFolder.Parent = targetParent end) end
+    if espBoxGui then pcall(function() espBoxGui.Parent = targetParent end) end
     if radarGui then pcall(function() radarGui.Parent = targetParent end) end
 
-
-    for _, gui in ipairs(hiddenRoot:GetChildren()) do
-        if gui:IsA("ScreenGui") and (gui.Name:find("ZYROX") or gui.Name:find("QQQ")) then
+    for _, gui in ipairs(Hub.ManagedGuis) do
+        if gui and gui.Parent then
             pcall(function() gui.Parent = targetParent end)
         end
     end
@@ -1156,16 +1288,14 @@ local function togglePanicMode()
 
         if Hub.Drawings.fovFrame then Hub.Drawings.fovFrame.Visible = false end
         for _, d in pairs(Hub.ESP) do
-                    pcall(function() d.hl.Enabled = false; d.bb.Enabled = false; if d.boxFrame then d.boxFrame.Visible = false end end)
+            pcall(function() d.hl.Enabled = false; d.bb.Enabled = false; if d.boxFrame then d.boxFrame.Visible = false end end)
         end
         for _, d in pairs(Hub.NpcESP) do
             pcall(function() d.hl.Enabled = false; d.bb.Enabled = false end)
         end
-        for _, root in ipairs(GuiRoots()) do
-            for _, g in ipairs(root:GetChildren()) do
-                if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) and g ~= Hub.Drawings.fovGui and g ~= espBoxGui then
-                    g.Enabled = false
-                end
+        for _, g in ipairs(Hub.ManagedGuis) do
+            if g and g.Parent then
+                pcall(function() g.Enabled = false end)
             end
         end
     else
@@ -1173,11 +1303,9 @@ local function togglePanicMode()
             for k, v in pairs(savedStateBeforePanic) do Hub.Flags[k] = v end
             savedStateBeforePanic = nil
         end
-        for _, root in ipairs(GuiRoots()) do
-            for _, g in ipairs(root:GetChildren()) do
-                if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) and g ~= Hub.Drawings.fovGui and g ~= espBoxGui then
-                    g.Enabled = true
-                end
+        for _, g in ipairs(Hub.ManagedGuis) do
+            if g and g.Parent then
+                pcall(function() g.Enabled = true end)
             end
         end
     end
@@ -1199,20 +1327,17 @@ Hub.Conns[#Hub.Conns + 1] = LocalPlayer.Idled:Connect(function()
     end)
 end)
 
-environment.QQQHubUnload = function()
+environment[SESSION_SLOT] = function()
     Hub.Running = false
     for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
     table.clear(Hub.Conns)
     if Hub.Drawings.fovGui then pcall(function() Hub.Drawings.fovGui:Destroy() end) end
     if espFolder then pcall(function() espFolder:Destroy() end) end
     if espBoxGui then pcall(function() espBoxGui:Destroy() end) end
-    for _, root in ipairs(GuiRoots()) do
-        for _, g in ipairs(root:GetChildren()) do
-            if g:IsA("ScreenGui") and (g.Name:find("ZYROX") or g.Name:find("QQQ")) then
-                pcall(function() g:Destroy() end)
-            end
-        end
+    for _, g in ipairs(Hub.ManagedGuis) do
+        if g and g.Parent then pcall(function() g:Destroy() end) end
     end
+    table.clear(Hub.ManagedGuis)
 end
 
 task.spawn(function()
@@ -1520,18 +1645,21 @@ local function BuildModeTab(window)
     local left = tab:AddLeftGroupbox(T("Target Mode", "กระสุนดูดหัว"), "star")
     local right = tab:AddRightGroupbox(T("Options", "ตัวเลือกเพิ่มเติม"), "eye")
 
+    local modeOptions = { "ปกติ", "โหมด 1 ค่า0.3-0.5", "โหมด 2 ค่า0.7-1.0" }
     Widget(left, "AddDropdown", {
         Name = T("Operation Mode", "โหมดการทำงาน"),
         Text = T("Operation Mode", "โหมดการทำงาน"),
-        Options = { "ปกติ", "โหมด 1 ค่า0.3-0.5", "โหมด 2 ค่า0.7-1.0" },
-        Values = { "ปกติ", "โหมด 1ค่า0.3-0.5", "โหมด 2ค่า0.7-1.0" },
+        Options = modeOptions,
+        Values = modeOptions,
         Default = Hub.Flags.GameMode,
         Callback = function(v)
             Hub.Flags.GameMode = v
-            if v == "โหมด 1" then
+            if tostring(v):find("โหมด 1", 1, true) then
+                Hub.Flags.Aimbot = true
                 Hub.Flags.Smooth = 0.40
                 Hub.Flags.CameraLerp = 0.40
-            elseif v == "โหมด 2" then
+            elseif tostring(v):find("โหมด 2", 1, true) then
+                Hub.Flags.Aimbot = true
                 Hub.Flags.Smooth = 0.85
                 Hub.Flags.CameraLerp = 0.85
             end
@@ -1892,18 +2020,22 @@ local function BuildMoveAutoTab(window)
     local right = tab:AddRightGroupbox(T("Auto Action", "ระบบอัตโนมัติ"), "eye")
 
     Widget(left, "AddSlider", {
-        Name = T("WalkSpeed", "ความเร็วเดิน"),
-        Text = T("WalkSpeed", "ความเร็วเดิน"),
-        Min = 16, Max = 60, Step = 1, Rounding = 0,
+        Name = T("WalkSpeed [Risky]", "ความเร็วเดิน [เสี่ยงแบน]"),
+        Text = T("WalkSpeed [Risky]", "ความเร็วเดิน [เสี่ยงแบน]"),
+        Description = "ค่าเกิน 22 อาจถูกระบบเช็กพิกัดของเซิร์ฟเวอร์แบน",
+        Desc = "ค่าเกิน 22 อาจถูกระบบเช็กพิกัดของเซิร์ฟเวอร์แบน",
+        Min = 16, Max = 32, Step = 1, Rounding = 0,
         Default = 16,
         Callback = function(v)
             Hub.Flags.WalkSpeed = v
         end,
     })
 
-        Widget(left, "AddToggle", {
-        Name = T("Infinite Stamina", "วิ่งได้ไม่จำกัด"),
-        Text = T("Infinite Stamina", "วิ่งได้ไม่จำกัด"),
+    Widget(left, "AddToggle", {
+        Name = T("Infinite Stamina [Risky]", "วิ่งได้ไม่จำกัด [เสี่ยงแบน]"),
+        Text = T("Infinite Stamina [Risky]", "วิ่งได้ไม่จำกัด [เสี่ยงแบน]"),
+        Description = "เจาะค่า Stamina ในหน่วยความจำ (มีความเสี่ยงถูกตรวจจับ)",
+        Desc = "เจาะค่า Stamina ในหน่วยความจำ (มีความเสี่ยงถูกตรวจจับ)",
         Default = Hub.Flags.InfStamina,
         Callback = function(v) Hub.Flags.InfStamina = v end,
     })
@@ -1944,8 +2076,8 @@ local function BuildMoveAutoTab(window)
         Name = T("Unload Script", "ปิดและล้างสคริปต์ออกจากเกม"),
         Text = T("Unload Script", "ปิดและล้างสคริปต์ออกจากเกม"),
         Callback = function()
-            if type(environment.QQQHubUnload) == "function" then
-                pcall(environment.QQQHubUnload)
+            if type(environment[SESSION_SLOT]) == "function" then
+                pcall(environment[SESSION_SLOT])
             end
         end,
     })
@@ -2107,8 +2239,10 @@ task.spawn(function()
             for _, child in ipairs(root:GetChildren()) do
                 if not before[child] and child:IsA("ScreenGui") and not scaled[child] then
                     scaled[child] = true
+                    child.Name = generateSessionId("PlayerList_")
+                    table.insert(Hub.ManagedGuis, child)
                     local scale = Instance.new("UIScale")
-                    scale.Name = "TwoKHubScale"
+                    scale.Name = generateSessionId("UIScale_")
                     scale.Scale = Config.UiScale
                     scale.Parent = child
                 end
@@ -2138,7 +2272,7 @@ local function Unload()
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         if hum then hum.WalkSpeed = 16 end
     end)
-    if environment.QQQHubUnload == Unload then environment.QQQHubUnload = nil end
+    if environment[SESSION_SLOT] == Unload then environment[SESSION_SLOT] = nil end
     if fpsConn then fpsConn:Disconnect() fpsConn = nil end
     for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
     Hub.Conns = {}
@@ -2153,11 +2287,16 @@ local function Unload()
     Hub.ESP = {}
     pcall(function() espFolder:Destroy() end)
     pcall(function() espBoxGui:Destroy() end)
-    if environment.ZYROX_ESP_CLEANUP then pcall(environment.ZYROX_ESP_CLEANUP) end
+    if environment[ESP_SLOT] then pcall(environment[ESP_SLOT]) end
+    for _, g in ipairs(Hub.ManagedGuis) do
+        if g and g.Parent then pcall(function() g:Destroy() end) end
+    end
+    table.clear(Hub.ManagedGuis)
     if BallisticsMod then
         pcall(function()
             if origSpread then BallisticsMod.spread = origSpread end
             if origRotate then BallisticsMod.rotateSpread = origRotate end
+            if origGetSpread then BallisticsMod.getSpread = origGetSpread end
         end)
     end
     pcall(setCatalogPatch, false)
@@ -2168,13 +2307,16 @@ local function Unload()
         pcall(function() dr:Destroy() end)
     end
     Hub.Drawings = {}
+    if type(isfile) == "function" and type(delfile) == "function" and isfile(RANDOM_LOGO) then
+        pcall(delfile, RANDOM_LOGO)
+    end
 end
 
 Library:OnUnload(Unload)
-environment.QQQHubUnload = function()
+environment[SESSION_SLOT] = function()
     if Library and not Library.Unloaded then
         Library:Unload()
     else
         Unload()
     end
-end
+end 
