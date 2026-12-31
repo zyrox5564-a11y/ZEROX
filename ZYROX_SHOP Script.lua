@@ -1,77 +1,24 @@
--- ZYROX SHOP UI (Register-Safe + Type-Safe + WarZ ESP + PC/Mobile Aimbot + Crosshair + Stealth Guard)
+-- ZYROX SHOP UI (Safe Compact + Bug-Fixed)
 
-local Svc = {
-    Players = game:GetService("Players"),
-    UIS = game:GetService("UserInputService"),
-    TweenService = game:GetService("TweenService"),
-    HttpService = game:GetService("HttpService"),
-    MarketplaceService = game:GetService("MarketplaceService"),
-    RunService = game:GetService("RunService"),
-    StatsService = game:GetService("Stats"),
-    SoundService = game:GetService("SoundService"),
-    Debris = game:GetService("Debris"),
-    ReplicatedStorage = game:GetService("ReplicatedStorage"),
-    VIM = game:GetService("VirtualInputManager"),
-}
-
-local Players = Svc.Players
-local UIS = Svc.UIS
-local TweenService = Svc.TweenService
-local HttpService = Svc.HttpService
-local MarketplaceService = Svc.MarketplaceService
-local RunService = Svc.RunService
-local StatsService = Svc.StatsService
-local SoundService = Svc.SoundService
-local Debris = Svc.Debris
-local ReplicatedStorage = Svc.ReplicatedStorage
-local VIM = Svc.VIM
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local RunService = game:GetService("RunService")
+local StatsService = game:GetService("Stats")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local VirtualUser = game:GetService("VirtualUser")
+local VIM = game:GetService("VirtualInputManager")
 
 local FNT = (function()
-    local function E(name)
-        local ok, v = pcall(function() return Enum.Font[name] end)
-        return ok and v or Enum.Font.Gotham
-    end
-    local families = {
-        Montserrat = { R = E("Montserrat"), M = E("MontserratMedium"), B = E("MontserratBold") },
-        BuilderSans = { R = E("BuilderSans"), M = E("BuilderSansMedium"), B = E("BuilderSansBold") },
-        Gotham = { R = Enum.Font.Gotham, M = Enum.Font.GothamMedium, B = Enum.Font.GothamBold },
-    }
-    return families.Montserrat or families.Gotham
+    local function E(n) local ok, v = pcall(function() return Enum.Font[n] end); return ok and v or Enum.Font.Gotham end
+    return { R = E("Montserrat"), M = E("MontserratMedium"), B = E("MontserratBold") }
 end)()
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-
-local LOGO_ASSET_ID = "rbxassetid://134788884575580"
-do
-    local LOGO_URL = "https://cdn.discordapp.com/attachments/1568800731438518362/1585453294938103808/IMG_8593.png"
-    local LOGO_FALLBACK_URL = "https://media.discordapp.net/attachments/1568800731438518362/1585453294938103808/IMG_8593.png?ex=6b305af1&is=6b2f0971&hm=7e9366eaf84143e026b2c1a930cf0bf494992b929dee977b38330e1c372e36e9&format=png"
-    local fileName = "ZYROX_SHOP_Logo.png"
-    if writefile and getcustomasset then
-        local hasCached = false
-        if isfile and readfile then
-            local ok, exists = pcall(isfile, fileName)
-            if ok and exists then
-                local okRead, content = pcall(readfile, fileName)
-                if okRead and content and #content > 100 then hasCached = true end
-            end
-        end
-        if not hasCached then
-            local ok, data = pcall(function() return game:HttpGet(LOGO_URL) end)
-            if not (ok and data and #data > 100) then
-                ok, data = pcall(function() return game:HttpGet(LOGO_FALLBACK_URL) end)
-            end
-            if ok and data and #data > 100 then
-                pcall(function() writefile(fileName, data) end)
-                hasCached = true
-            end
-        end
-        if hasCached then
-            local okAsset, customAsset = pcall(getcustomasset, fileName)
-            if okAsset and customAsset then LOGO_ASSET_ID = customAsset end
-        end
-    end
-end
 
 --==================================================
 -- CONFIG (Auto Save / Auto Load)
@@ -87,7 +34,7 @@ local Defaults = {
     AutoMed = false, MedKeep = 2, HealAt = 60, MedDelay = 4.3,
     Recoil = false, RecoilStrength = 70, Spread = false, SpreadStrength = 60,
     FastPick = false, PickRange = 40, PickSpeed = 0.12,
-    BoostFPS = "Default",
+    BoostFPS = "Default", FPSCap = 240,
     FarmZombieSilent = false, FarmBossSilent = false, FarmFOV = 160, FarmMaxDist = 800,
     ESPZombies = false, ZombieDist = 600, ZombieColor = "46E088", BossColor = "FF5A5A",
     ESPZombieName = false, ESPZombieHealth = false, ESPZombieDist = false,
@@ -96,10 +43,10 @@ local Defaults = {
     CrosshairEnabled = false, CrosshairStyle = "กากบาท + จุด (Cross + Dot)", CrosshairSize = 12, CrosshairColor = "46E088",
     MobileAimbot = false, MobileADSLock = false, MobileLockBtn = false, MobileBtnMode = "กดค้าง (Hold)",
     MobileBtnSize = 68, MobileBtnX = 0.84, MobileBtnY = 0.52,
-    ESPPlayers = true, ESPName = true, ESPHealth = true, ESPDist = true, ESPHighlight = true,
+    ESPPlayers = true, ESPName = true, ESPHealth = true, ESPDist = true, ESPHighlight = true, ESPScale = 0.72,
     PlayerDist = 800, PlayerColor = "FF5A5A", HighlightColor = "FF5A5A", WallCheckColor = true, WallHighlightColor = "B464FF",
     ESPItems = true, ItemDist = 300, ItemColor = "FFD250",
-    ToggleKey = "Insert", SoundEnabled = true, StatsVisible = true, UIScalePercent = 100,
+    ToggleKey = "Insert", StatsVisible = true, UIScalePercent = 100,
     LastTab = "Home", WindowVisible = true, Maximized = false, CollapsedSections = "",
     WindowX = 0.5, WindowY = 0.5, FloatX = 0.04, FloatY = 0.25, StatsX = 0.5, StatsY = 0.045,
 }
@@ -125,9 +72,16 @@ do
     end
 end
 
+local function NormalizeCap(cap)
+    local raw = tonumber(cap) or 240
+    return (raw <= 0) and 999 or math.clamp(raw, 1, 999)
+end
+
 for _, k in ipairs({ "WindowX", "WindowY" }) do Config[k] = math.clamp(Config[k], 0.05, 0.95) end
 for _, k in ipairs({ "FloatX", "FloatY", "StatsX", "StatsY", "MobileBtnX", "MobileBtnY" }) do Config[k] = math.clamp(Config[k], 0.02, 0.98) end
 Config.UIScalePercent = math.clamp(Config.UIScalePercent, 60, 120)
+Config.ESPScale = math.clamp(tonumber(Config.ESPScale) or 0.72, 0.5, 1.2)
+Config.FPSCap = NormalizeCap(Config.FPSCap)
 Config.PlayerDist = math.clamp(Config.PlayerDist, 50, 3000)
 Config.ItemDist = math.clamp(Config.ItemDist, 50, 1000)
 Config.AimFOV = math.clamp(Config.AimFOV, 15, 300)
@@ -144,7 +98,7 @@ Config.FarmMaxDist = math.clamp(Config.FarmMaxDist, 50, 2500)
 local SaveHooks, SaveToken = {}, 0
 local function FireSave(state) for _, h in ipairs(SaveHooks) do pcall(h, state) end end
 local function SaveConfig(instant)
-    SaveToken = SaveToken + 1
+    SaveToken += 1
     local token = SaveToken
     FireSave("saving")
     local function commit()
@@ -161,14 +115,27 @@ local function SaveConfig(instant)
     end
     if instant then commit() else task.delay(0.3, commit) end
 end
-local function SetConfig(key, value)
+local function SetConfig(key, value, skipSave)
     if Config[key] == value then return end
     Config[key] = value
-    SaveConfig()
+    if not skipSave then SaveConfig() end
 end
 local function HexToColor3(hex, fallback)
     local ok, c = pcall(function() return Color3.fromHex(tostring(hex)) end)
     return (ok and c) or fallback or Color3.new(1, 1, 1)
+end
+
+local SetFpsCapFn = (type(setfpscap) == "function" and setfpscap) or (type(set_fps_cap) == "function" and set_fps_cap) or nil
+local function ApplyFPSCap(cap)
+    local n = NormalizeCap(cap)
+    if SetFpsCapFn then pcall(SetFpsCapFn, n) end
+end
+
+local function SafeCall(fn, v)
+    if type(fn) == "function" then task.spawn(function() pcall(fn, v) end) end
+end
+local function SafeDefer(fn, v)
+    if type(fn) == "function" then task.defer(function() pcall(fn, v) end) end
 end
 
 --==================================================
@@ -198,16 +165,15 @@ local App = {
     Main = nil, Deco = nil, Body = nil, Rail = nil, MainScale = nil, TopClockLabel = nil,
     FovCircle = nil, FovStroke = nil, MobileBtn = nil, MobileStroke = nil, MobileIcon = nil, MobileText = nil,
     FpsLabel = nil, MsLabel = nil, StatsBox = nil, BrandSub = nil, Float = nil, CatList = nil,
-    oldNamecall = nil, oldRayHook = nil, SilentHookSuccess = false, firing = false,
+    oldNamecall = nil, SilentHookSuccess = false, firing = false,
     CurrentTarget = nil, LockedTarget = nil, CurrentFarmTarget = nil, MobileLocked = false,
     BindingKey = false, Opening = false, AnimToken = 0, ActiveToast = nil, CurrentTab = nil,
     FloatApplyPosition = nil, RestoreBoostFPS = nil,
-    Conns = {}, ExtraConns = {}, HookedRemotes = {}, Refreshers = {}, StatusCheckers = {},
+    Conns = {}, ExtraConns = {}, Refreshers = {}, StatusCheckers = {},
     Pages = {}, TabList = {}, SectionsByPage = {}, Collapsed = {},
     playerEntries = {}, itemEntries = {}, zombieEntries = {}, highlights = {},
-    dropState = { cache = {}, lastScan = 0 },
     Metrics = { fps = 60, ping = 0 },
-    ExtraRunning = true, ExtraState = nil,
+    ExtraRunning = true,
     FpsOrig = { captured = false, lighting = {}, terrain = {}, effects = {}, parts = {}, textures = {} },
     ExtraFlags = {
         AutoMed = Config.AutoMed, Keep = Config.MedKeep, HealAt = Config.HealAt, MedDelay = Config.MedDelay,
@@ -246,6 +212,57 @@ local function CanModifySilentPayload(payload, origin, targetPos)
     local maxDeg = (Config.PVPSilentAim or Config.BodyToHead) and math.max(Guard.MaxSilentAngleDeg or 22, 45) or (Guard.MaxSilentAngleDeg or 22)
     return IsAngleWithinLimit(origin, payload.direction, targetPos, maxDeg)
 end
+
+--==================================================
+-- BOOST FPS ENGINE (Global Scope for UI Callbacks)
+--==================================================
+
+local function CaptureFpsOrig()
+    local o = App.FpsOrig; if o.captured then return end; o.captured = true
+    o.lighting = { GlobalShadows = Lighting.GlobalShadows, FogEnd = Lighting.FogEnd, EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale, EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale }
+    local ter = workspace:FindFirstChildOfClass("Terrain")
+    if ter then o.terrain = { WaterWaveSize = ter.WaterWaveSize, WaterWaveSpeed = ter.WaterWaveSpeed, WaterReflectance = ter.WaterReflectance, WaterTransparency = ter.WaterTransparency }; pcall(function() o.terrain.Decoration = ter.Decoration end) end
+    for _, inst in ipairs(Lighting:GetChildren()) do
+        if inst:IsA("PostEffect") or inst:IsA("Atmosphere") then o.effects[inst] = inst:IsA("Atmosphere") and { Density = inst.Density, Haze = inst.Haze } or { Enabled = inst.Enabled } end
+    end
+end
+local function IsCharacterDescendant(inst) local m = inst:FindFirstAncestorOfClass("Model"); return m ~= nil and m:FindFirstChildOfClass("Humanoid") ~= nil end
+local function ApplyBoostFPS(mode)
+    mode = tostring(mode or "Default"); CaptureFpsOrig()
+    local o, ter = App.FpsOrig, workspace:FindFirstChildOfClass("Terrain")
+    if mode == "Default" or mode == "Default (ค่าเริ่มต้น)" then
+        pcall(function()
+            for k, v in pairs(o.lighting) do Lighting[k] = v end
+            if ter then for k, v in pairs(o.terrain) do pcall(function() ter[k] = v end) end end
+            for inst, props in pairs(o.effects) do if inst and inst.Parent then for k, v in pairs(props) do pcall(function() inst[k] = v end) end end end
+            for part, props in pairs(o.parts) do if part and part.Parent then part.Material = props.Material; part.CastShadow = props.CastShadow; if props.RenderFidelity and part:IsA("MeshPart") then pcall(function() part.RenderFidelity = props.RenderFidelity end) end end end
+            for obj, props in pairs(o.textures) do if obj and obj.Parent then for k, v in pairs(props) do pcall(function() obj[k] = v end) end end end
+        end)
+        return
+    end
+    local isVeryLow = (mode == "VeryLow")
+    pcall(function()
+        Lighting.GlobalShadows = false; Lighting.EnvironmentDiffuseScale = 0; Lighting.EnvironmentSpecularScale = 0
+        if isVeryLow then Lighting.FogEnd = math.min(o.lighting.FogEnd or 1000, 900) end
+        if ter then ter.WaterWaveSize = 0; ter.WaterWaveSpeed = 0; ter.WaterReflectance = 0; ter.WaterTransparency = 0; pcall(function() ter.Decoration = false end) end
+        for inst in pairs(o.effects) do if inst and inst.Parent then if inst:IsA("Atmosphere") then if isVeryLow then inst.Density = 0; inst.Haze = 0 end else inst.Enabled = false end end end
+        for _, inst in ipairs(workspace:GetDescendants()) do
+            if not IsCharacterDescendant(inst) then
+                if inst:IsA("BasePart") and not inst:IsA("Terrain") then
+                    if not o.parts[inst] then o.parts[inst] = { Material = inst.Material, CastShadow = inst.CastShadow, RenderFidelity = inst:IsA("MeshPart") and inst.RenderFidelity or nil } end
+                    inst.Material = Enum.Material.SmoothPlastic; inst.CastShadow = false
+                    if isVeryLow and inst:IsA("MeshPart") then pcall(function() inst.RenderFidelity = Enum.RenderFidelity.Performance end) end
+                elseif isVeryLow then
+                    if inst:IsA("Decal") or inst:IsA("Texture") then if not o.textures[inst] then o.textures[inst] = { Transparency = inst.Transparency } end; inst.Transparency = 1
+                    elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Smoke") or inst:IsA("Fire") then if not o.textures[inst] then o.textures[inst] = { Enabled = inst.Enabled } end; inst.Enabled = false end
+                elseif o.textures[inst] then
+                    for k, v in pairs(o.textures[inst]) do pcall(function() inst[k] = v end) end
+                end
+            end
+        end
+    end)
+end
+App.RestoreBoostFPS = function() ApplyBoostFPS("Default") end
 
 --==================================================
 -- UI HELPERS
@@ -289,8 +306,9 @@ end
 local function AddHudBrackets(parent, size, col, trans)
     local sz, c, tr = size or 8, col or Theme.Accent, trans or 0.45
     for _, v in ipairs({ {0,0}, {1,0}, {0,1}, {1,1} }) do
-        New("Frame", { Size = UDim2.fromOffset(sz, 1), AnchorPoint = Vector2.new(v[1], v[2]), Position = UDim2.new(v[1], 0, v[2], 0), BackgroundColor3 = c, BackgroundTransparency = tr, BorderSizePixel = 0, ZIndex = 6 }, parent)
-        New("Frame", { Size = UDim2.fromOffset(1, sz), AnchorPoint = Vector2.new(v[1], v[2]), Position = UDim2.new(v[1], 0, v[2], 0), BackgroundColor3 = c, BackgroundTransparency = tr, BorderSizePixel = 0, ZIndex = 6 }, parent)
+        local ap, pos = Vector2.new(v[1], v[2]), UDim2.new(v[1], 0, v[2], 0)
+        New("Frame", { Size = UDim2.fromOffset(sz, 1), AnchorPoint = ap, Position = pos, BackgroundColor3 = c, BackgroundTransparency = tr, BorderSizePixel = 0, ZIndex = 6 }, parent)
+        New("Frame", { Size = UDim2.fromOffset(1, sz), AnchorPoint = ap, Position = pos, BackgroundColor3 = c, BackgroundTransparency = tr, BorderSizePixel = 0, ZIndex = 6 }, parent)
     end
 end
 local function Panel(parent, size, class)
@@ -309,39 +327,31 @@ end
 local function Tint(parent)
     local t = New("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1) }, parent)
     Corner(t, 12)
-    local g = GoldGrad(t, 25)
-    g.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 1) })
+    GoldGrad(t, 25).Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 1) })
     return t
 end
 local function IsPointer(input) return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch end
-local function IsMove(input) return input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch end
+local function IsMove(input) return input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch end
 
 local function Icon(parent, kind, x, y)
     local box = New("Frame", { Size = UDim2.fromOffset(18, 18), Position = UDim2.fromOffset(x, y), BackgroundTransparency = 1 }, parent)
     local parts = {}
     local function rect(px, py, w, h, r, rot)
         local f = New("Frame", { Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(px, py), BorderSizePixel = 0, Rotation = rot or 0 }, box)
-        Corner(f, r or 1); parts[#parts + 1] = { f = f }; return f
+        Corner(f, r or 1); parts[#parts + 1] = { f = f }
+    end
+    local function ring(px, py, sz, rad)
+        local r = New("Frame", { Size = UDim2.fromOffset(sz, sz), Position = UDim2.fromOffset(px, py), BackgroundTransparency = 1, BorderSizePixel = 0 }, box)
+        Corner(r, rad); parts[#parts + 1] = { stroke = Stroke(r, Color3.new(1,1,1), 1.8, 0) }
     end
     if kind == "grid" then rect(1,1,7,7,2); rect(10,1,7,7,2); rect(1,10,7,7,2); rect(10,10,7,7,2)
-    elseif kind == "target" then
-        local r = New("Frame", { Size = UDim2.fromOffset(14,14), Position = UDim2.fromOffset(2,2), BackgroundTransparency = 1, BorderSizePixel = 0 }, box)
-        Corner(r, 7); parts[#parts + 1] = { stroke = Stroke(r, Color3.new(1,1,1), 1.8, 0) }
-        rect(8,0,2,5,1); rect(8,13,2,5,1); rect(0,8,5,2,1); rect(13,8,5,2,1)
-    elseif kind == "plusbox" then
-        local r = New("Frame", { Size = UDim2.fromOffset(14,14), Position = UDim2.fromOffset(2,2), BackgroundTransparency = 1, BorderSizePixel = 0 }, box)
-        Corner(r, 4); parts[#parts + 1] = { stroke = Stroke(r, Color3.new(1,1,1), 1.8, 0) }
-        rect(8,5,2,8,1); rect(5,8,8,2,1)
+    elseif kind == "target" then ring(2,2,14,7); rect(8,0,2,5,1); rect(8,13,2,5,1); rect(0,8,5,2,1); rect(13,8,5,2,1)
+    elseif kind == "plusbox" then ring(2,2,14,4); rect(8,5,2,8,1); rect(5,8,8,2,1)
     elseif kind == "bolt" then rect(8,1,5,7,1,22); rect(5,8,7,2,1); rect(6,10,5,7,1,22)
     elseif kind == "sliders" then rect(1,2,16,2,1); rect(1,8,11,2,1); rect(1,14,14,2,1)
     elseif kind == "close" then rect(1,8,16,2,1,45); rect(1,8,16,2,1,-45)
-    elseif kind == "max" then
-        local r = New("Frame", { Size = UDim2.fromOffset(12,12), Position = UDim2.fromOffset(3,3), BackgroundTransparency = 1, BorderSizePixel = 0 }, box)
-        Corner(r, 3); parts[#parts + 1] = { stroke = Stroke(r, Color3.new(1,1,1), 2, 0) }
-    else
-        local r = New("Frame", { Size = UDim2.fromOffset(16,16), Position = UDim2.fromOffset(1,1), BackgroundTransparency = 1, BorderSizePixel = 0 }, box)
-        Corner(r, 8); parts[#parts + 1] = { stroke = Stroke(r, Color3.new(1,1,1), 2, 0) }; rect(7,7,4,4,2)
-    end
+    elseif kind == "max" then ring(3,3,12,3)
+    else ring(1,1,16,8); rect(7,7,4,4,2) end
     return function(c)
         for _, p in ipairs(parts) do if p.stroke then p.stroke.Color = c else p.f.BackgroundColor3 = c end end
     end
@@ -370,21 +380,14 @@ local function UnloadScript()
     end
     for _, c in ipairs(App.Conns) do pcall(function() c:Disconnect() end) end; table.clear(App.Conns)
     for _, c in ipairs(App.ExtraConns) do pcall(function() c:Disconnect() end) end; table.clear(App.ExtraConns)
-    table.clear(App.dropState.cache); App.CurrentFarmTarget = nil
+    App.CurrentFarmTarget = nil
     for _, e in pairs(App.zombieEntries) do pcall(function() if e.bb then e.bb:Destroy() end end) end; table.clear(App.zombieEntries)
-    if type(restorefunction) == "function" then
-        for _, entry in ipairs(App.HookedRemotes) do if type(entry.original) == "function" then pcall(function() restorefunction(entry.original) end) end end
-        if type(App.oldNamecall) == "function" then pcall(function() restorefunction(App.oldNamecall) end) end
-        if type(App.oldRayHook) == "function" then pcall(function() restorefunction(App.oldRayHook) end) end
+    if type(restorefunction) == "function" and type(App.oldNamecall) == "function" then
+        pcall(function() restorefunction(App.oldNamecall) end)
     end
-    table.clear(App.HookedRemotes)
-    Env.ZYROX_HOOKED_NAMECALL = false; Env.ZYROX_PVP_RAY_HOOKED = false; Env.ZYROX_UNLOADED = true
-    Env.ZYROX_MAIN_LOADED = false
-    for _, g in ipairs({ App.Screen, App.ToggleGui, App.StatsGui, App.EspGui, App.FovGui, App.CrosshairGui, App.MobileGui }) do
-        pcall(function() if g then g:Destroy() end end)
-    end
+    Env.ZYROX_HOOKED_NAMECALL = false; Env.ZYROX_PVP_RAY_HOOKED = false; Env.ZYROX_UNLOADED = true; Env.ZYROX_MAIN_LOADED = false
+    for _, g in ipairs({ App.Screen, App.ToggleGui, App.StatsGui, App.EspGui, App.FovGui, App.CrosshairGui, App.MobileGui }) do pcall(function() if g then g:Destroy() end end) end
     if App.RestoreBoostFPS then pcall(App.RestoreBoostFPS) end
-    print("[ZYROX SHOP] Script completely unloaded & destroyed.")
 end
 
 pcall(function()
@@ -400,25 +403,15 @@ App.Screen = New("ScreenGui", { Name = "ZYROX_SHOP_UI", ResetOnSpawn = false, Ig
 App.Screen.Destroying:Connect(function() if not App.Destroyed then UnloadScript() end end)
 
 --==================================================
--- CROSSHAIR OVERLAY (Type-Safe & Nil-Guarded)
+-- CROSSHAIR OVERLAY
 --==================================================
 
-local CrosshairRefs = {
-    T = nil,
-    B = nil,
-    L = nil,
-    R = nil,
-    D = nil,
-    Ring = nil,
-    RingStroke = nil,
-}
+local CrosshairRefs = { T = nil, B = nil, L = nil, R = nil, D = nil, Ring = nil, RingStroke = nil }
 
 local function RebuildCrosshair()
     if not App.CrosshairGui then return end
     local refs = CrosshairRefs
-    if not (refs.T and refs.B and refs.L and refs.R and refs.D and refs.Ring and refs.RingStroke) then
-        return
-    end
+    if not (refs.T and refs.B and refs.L and refs.R and refs.D and refs.Ring and refs.RingStroke) then return end
 
     App.CrosshairGui.Enabled = (not Guard.PanicActive) and Config.CrosshairEnabled
     local col = HexToColor3(Config.CrosshairColor, RGB(70, 224, 136))
@@ -427,10 +420,7 @@ local function RebuildCrosshair()
     local thick = math.max(2, math.floor(sz / 6))
     local gap = math.max(3, math.floor(sz * 0.35))
 
-    for _, arm in ipairs({ refs.T, refs.B, refs.L, refs.R, refs.D }) do
-        arm.BackgroundColor3 = col
-        arm.Visible = false
-    end
+    for _, arm in ipairs({ refs.T, refs.B, refs.L, refs.R, refs.D }) do arm.BackgroundColor3 = col; arm.Visible = false end
     refs.Ring.Visible = false
     refs.RingStroke.Color = col
 
@@ -441,18 +431,12 @@ local function RebuildCrosshair()
         refs.L.Size = UDim2.fromOffset(sz, thick); refs.L.Position = UDim2.new(0.5, -gap, 0.5, 0)
         refs.R.Size = UDim2.fromOffset(sz, thick); refs.R.Position = UDim2.new(0.5, gap, 0.5, 0)
         if style == "กากบาท + จุด (Cross + Dot)" then
-            refs.D.Visible = true
-            local dotSz = math.max(3, thick + 1)
-            refs.D.Size = UDim2.fromOffset(dotSz, dotSz)
+            refs.D.Visible = true; local dotSz = math.max(3, thick + 1); refs.D.Size = UDim2.fromOffset(dotSz, dotSz)
         end
     elseif style == "จุด (Dot)" then
-        refs.D.Visible = true
-        local dotSz = math.max(4, math.floor(sz * 0.55))
-        refs.D.Size = UDim2.fromOffset(dotSz, dotSz)
+        refs.D.Visible = true; local dotSz = math.max(4, math.floor(sz * 0.55)); refs.D.Size = UDim2.fromOffset(dotSz, dotSz)
     elseif style == "วงกลม (Circle)" then
-        refs.Ring.Visible = true
-        refs.Ring.Size = UDim2.fromOffset(sz * 2, sz * 2)
-        refs.RingStroke.Thickness = thick
+        refs.Ring.Visible = true; refs.Ring.Size = UDim2.fromOffset(sz * 2, sz * 2); refs.RingStroke.Thickness = thick
     elseif style == "ตัว T (T-Shape)" then
         refs.B.Visible = true; refs.L.Visible = true; refs.R.Visible = true
         refs.B.Size = UDim2.fromOffset(thick, sz); refs.B.Position = UDim2.new(0.5, 0, 0.5, gap)
@@ -499,15 +483,10 @@ local function GetPlayerCharSet()
     if (now - LastPlayerSetScan) < 0.5 then return PlayerCharSet end
     LastPlayerSetScan = now
     table.clear(PlayerCharSet)
-    for _, pl in ipairs(Players:GetPlayers()) do
-        if pl.Character then PlayerCharSet[pl.Character] = true end
-    end
+    for _, pl in ipairs(Players:GetPlayers()) do if pl.Character then PlayerCharSet[pl.Character] = true end end
     return PlayerCharSet
 end
-
-local function IsPlayerCharacter(model)
-    return GetPlayerCharSet()[model] == true
-end
+local function IsPlayerCharacter(model) return GetPlayerCharSet()[model] == true end
 
 local ClassifyCache = setmetatable({}, { __mode = "k" })
 local function ClassifyInfected(model)
@@ -515,9 +494,7 @@ local function ClassifyInfected(model)
     local hum = model:FindFirstChildOfClass("Humanoid"); if not hum or hum.Health <= 0 then return nil end
     local head = GetAimPart(model, "Head"); if not head then return nil end
     local cached = ClassifyCache[model]
-    if cached and cached.hum == hum and cached.head == head then
-        return cached.kind, hum, head
-    end
+    if cached and cached.hum == hum and cached.head == head then return cached.kind, hum, head end
     local nameL = string.lower(model.Name)
     local isBoss = (model:GetAttribute("IsBoss") == true) or (model:GetAttribute("Boss") == true) or nameL:find("boss", 1, true) or nameL:find("mutant", 1, true) or nameL:find("juggernaut", 1, true) or (hum.MaxHealth >= 500)
     local isZombie = isBoss or (model:GetAttribute("Zombie") == true) or (model:GetAttribute("Infected") == true) or nameL:find("zombie", 1, true) or nameL:find("walker", 1, true) or nameL:find("infected", 1, true) or (model:FindFirstChild("WarZDamageVolumes69") ~= nil) or (model.Parent and model.Parent.Name:lower():find("zombie", 1, true) ~= nil)
@@ -710,7 +687,7 @@ local function aimDir(origin, targetPart, fallbackDir)
 end
 
 task.spawn(function()
-    if Env.ZYROX_HOOKED_NAMECALL then App.SilentHookSuccess = true; return end
+    if Env.ZYROX_HOOKED_NAMECALL then App.SilentHookSuccess = HasSessionRequest(); return end
     local fireRemote
     for _ = 1, 20 do
         if App.Destroyed or Env.ZYROX_UNLOADED then return end
@@ -798,9 +775,9 @@ task.spawn(function()
             App.oldNamecall = prev
             Env.ZYROX_HOOKED_NAMECALL = true
             Env.ZYROX_PVP_RAY_HOOKED = true
-            App.SilentHookSuccess = fireRemote ~= nil
+            App.SilentHookSuccess = (fireRemote ~= nil) and (App.oldNamecall ~= nil)
         end)
-        if not okHook then warn("[ZYROX SHOP] Silent Aim hook failed: " .. tostring(errHook)) end
+        if not okHook then App.SilentHookSuccess = false; warn("[ZYROX SHOP] Silent Aim hook failed: " .. tostring(errHook)) end
     end
 end)
 
@@ -862,13 +839,13 @@ RunService:BindToRenderStep("ZYROX_Aimbot", Enum.RenderPriority.Last.Value, func
     local needFarm = cam and (not Guard.PanicActive) and (Config.FarmZombieSilent or Config.FarmBossSilent)
     App.CurrentFarmTarget = needFarm and GetBestFarmTarget(cam, center2D, Config.FarmFOV) or nil
     local showCircle = activeMode and Config.ShowFOV
-    App.FovGui.Enabled = showCircle
+    if App.FovGui then App.FovGui.Enabled = showCircle end
     local myChar = LocalPlayer.Character
     local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
     if not activeMode or not cam or UIS:GetFocusedTextBox() ~= nil or (myHum and myHum.Health <= 0) then
         App.CurrentTarget = nil; App.LockedTarget = nil; ReleaseAutoFire(center2D.X, center2D.Y); return
     end
-    if showCircle and Config.AimFOV ~= lastFovRadius then lastFovRadius = Config.AimFOV; App.FovCircle.Size = UDim2.fromOffset(Config.AimFOV * 2, Config.AimFOV * 2) end
+    if showCircle and App.FovCircle and Config.AimFOV ~= lastFovRadius then lastFovRadius = Config.AimFOV; App.FovCircle.Size = UDim2.fromOffset(Config.AimFOV * 2, Config.AimFOV * 2) end
     local pcKeyOk = Config.AlwaysAim or IsAimKeyHeld()
     local mobKeyOk = (Config.MobileADSLock and IsMobileAiming(cam)) or (Config.MobileBtnMode == "ล็อคอัตโนมัติ (Auto)") or App.MobileLocked
     local holdingLock = (Config.Aimbot and pcKeyOk) or (Config.MobileAimbot and mobKeyOk)
@@ -891,7 +868,7 @@ RunService:BindToRenderStep("ZYROX_Aimbot", Enum.RenderPriority.Last.Value, func
 end)
 
 --==================================================
--- ESP ENGINE
+-- ESP ENGINE (With Dynamic ESPScale)
 --==================================================
 
 App.EspGui = New("ScreenGui", { Name = "ZYROX_SHOP_ESP", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 50 }, GetHiddenGuiParent())
@@ -914,13 +891,46 @@ local function GetHeadPart(char)
     if dv then local b = dv:FindFirstChild("Bip01_Head"); if b and b:IsA("BasePart") then return b end end
     return char:FindFirstChild("HumanoidRootPart")
 end
+
+local function ApplyEspScale(e, dist)
+    if not e or not e.bb then return end
+    local s = math.clamp(tonumber(Config.ESPScale) or 0.72, 0.5, 1.2)
+    local distFactor = dist and math.clamp(115 / math.max(dist, 25), 0.75, 1.1) or 1
+    local f = s * distFactor
+
+    local bbW = math.max(96, math.floor(156 * s + 0.5))
+    local bbH = math.max(30, math.floor(44 * s + 0.5))
+    e.bb.Size = UDim2.fromOffset(bbW, bbH)
+    e.bb.StudsOffsetWorldSpace = Vector3.new(0, 2.2 + (0.4 * s), 0)
+
+    local nameSz = math.clamp(math.floor(14 * f + 0.5), 9, 15)
+    local distSz = math.clamp(math.floor(12 * f + 0.5), 8, 13)
+    e.name.TextSize = nameSz; e.name.Size = UDim2.new(1, 0, 0, math.max(12, nameSz + 2))
+    e.dist.TextSize = distSz; e.dist.Position = UDim2.fromOffset(0, e.name.Size.Y.Offset); e.dist.Size = UDim2.new(1, 0, 0, math.max(10, distSz + 2))
+
+    local barW = math.max(48, math.floor(96 * s + 0.5))
+    local barH = math.max(3, math.floor(5 * s + 0.5))
+    e.hpBack.Size = UDim2.fromOffset(barW, barH)
+    e.hpBack.Position = UDim2.fromOffset(math.floor((bbW - barW) * 0.5), e.dist.Position.Y.Offset + e.dist.Size.Y.Offset + 2)
+end
+
+local function RefreshAllEspScale()
+    local cam = workspace.CurrentCamera; if not cam then return end
+    local camPos = cam.CFrame.Position
+    for pl, e in pairs(App.playerEntries) do local part = pl.Character and GetHeadPart(pl.Character); ApplyEspScale(e, part and (part.Position - camPos).Magnitude or 100) end
+    for model, e in pairs(App.zombieEntries) do local part = model and GetHeadPart(model); ApplyEspScale(e, part and (part.Position - camPos).Magnitude or 100) end
+    for d, e in pairs(App.itemEntries) do local pp = d and d:FindFirstChild("PickupPoint"); ApplyEspScale(e, pp and (pp.Position - camPos).Magnitude or 100) end
+end
+
 local function NewEspEntry(adornee, color, nameText)
-    local bb = New("BillboardGui", { Name = "ZYROX_ESP", Adornee = adornee, AlwaysOnTop = true, MaxDistance = 1000, Size = UDim2.fromOffset(190, 54), StudsOffsetWorldSpace = Vector3.new(0, 2.6, 0) }, App.EspGui)
-    local nameLbl = New("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = color, TextStrokeTransparency = 0.35, Text = nameText }, bb)
-    local distLbl = New("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 18), Size = UDim2.new(1, 0, 0, 16), Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = RGB(230, 230, 230), TextStrokeTransparency = 0.4, Text = "" }, bb)
-    local hpBack = New("Frame", { Position = UDim2.fromOffset(35, 40), Size = UDim2.fromOffset(120, 6), BackgroundColor3 = RGB(30, 30, 30), BorderSizePixel = 0 }, bb)
+    local bb = New("BillboardGui", { Name = "ZYROX_ESP", Adornee = adornee, AlwaysOnTop = true, MaxDistance = 1000, Size = UDim2.fromOffset(146, 42), StudsOffsetWorldSpace = Vector3.new(0, 2.5, 0) }, App.EspGui)
+    local nameLbl = New("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 15), Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = color, TextStrokeTransparency = 0.35, Text = nameText }, bb)
+    local distLbl = New("TextLabel", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 15), Size = UDim2.new(1, 0, 0, 13), Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = RGB(230, 230, 230), TextStrokeTransparency = 0.4, Text = "" }, bb)
+    local hpBack = New("Frame", { Position = UDim2.fromOffset(25, 31), Size = UDim2.fromOffset(96, 4), BackgroundColor3 = RGB(30, 30, 30), BorderSizePixel = 0 }, bb)
     local hpFill = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = RGB(60, 220, 120), BorderSizePixel = 0 }, hpBack)
-    return { bb = bb, name = nameLbl, dist = distLbl, hpBack = hpBack, hpFill = hpFill }
+    local e = { bb = bb, name = nameLbl, dist = distLbl, hpBack = hpBack, hpFill = hpFill }
+    ApplyEspScale(e, 60)
+    return e
 end
 
 Track(Players.PlayerRemoving:Connect(function(pl)
@@ -947,9 +957,7 @@ local function UpdatePlayersESP(camPos)
                 local part = GetHeadPart(char)
                 if part then
                     local dist = (part.Position - camPos).Magnitude
-                    if dist <= maxDist then
-                        candidates[#candidates + 1] = { pl = pl, char = char, part = part, dist = dist }
-                    end
+                    if dist <= maxDist then candidates[#candidates + 1] = { pl = pl, char = char, part = part, dist = dist } end
                 end
             end
         end
@@ -960,32 +968,26 @@ local function UpdatePlayersESP(camPos)
             seen[pl] = true
             local e = App.playerEntries[pl] or NewEspEntry(part, pColor, pl.DisplayName)
             App.playerEntries[pl] = e
-            e.bb.Adornee = part
-            e.name.Text = pl.DisplayName
-            e.name.TextColor3 = pColor
-            e.name.Visible = Config.ESPName
-            e.dist.Visible = Config.ESPDist
-            e.hpBack.Visible = Config.ESPHealth
+            e.bb.Adornee = part; e.name.Text = pl.DisplayName; e.name.TextColor3 = pColor
+            e.name.Visible = Config.ESPName; e.dist.Visible = Config.ESPDist; e.hpBack.Visible = Config.ESPHealth
+            ApplyEspScale(e, dist)
             if Config.ESPHealth then
                 local hum = char:FindFirstChildOfClass("Humanoid")
                 if hum then
                     local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-                    e.hpFill.Size = UDim2.fromScale(pct, 1)
-                    e.hpFill.BackgroundColor3 = RGB(255, 90, 90):Lerp(RGB(60, 220, 120), pct)
+                    e.hpFill.Size = UDim2.fromScale(pct, 1); e.hpFill.BackgroundColor3 = RGB(255, 90, 90):Lerp(RGB(60, 220, 120), pct)
                 end
             end
             if Config.ESPDist then e.dist.Text = string.format("%d m", math.floor(dist)) end
             if Config.ESPHighlight and hlCount < MAX_HIGHLIGHTS then
-                hlCount = hlCount + 1
-                seenChars[char] = true
+                hlCount += 1; seenChars[char] = true
                 local col = (Config.WallCheckColor and dist <= 450 and IsBehindWall(camPos, part, char)) and wColor or hColor
                 local hl = App.highlights[char]
                 if not hl or not hl.Parent then
                     hl = New("Highlight", { Name = "ZYROX_HL", Adornee = char, FillTransparency = 0.75, OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop }, App.EspGui)
                     App.highlights[char] = hl
                 end
-                hl.FillColor = col
-                hl.OutlineColor = col
+                hl.FillColor = col; hl.OutlineColor = col
             end
         end
     end
@@ -1008,6 +1010,7 @@ local function UpdateZombiesESP(camPos)
                     local e = App.zombieEntries[model] or NewEspEntry(head, col, tag); App.zombieEntries[model] = e
                     e.bb.Adornee = head; e.name.Text = tag; e.name.TextColor3 = col
                     e.name.Visible = Config.ESPZombieName == true; e.dist.Visible = Config.ESPZombieDist == true; e.hpBack.Visible = Config.ESPZombieHealth == true
+                    ApplyEspScale(e, dist)
                     if Config.ESPZombieDist then e.dist.Text = string.format("%d m", math.floor(dist)) end
                     if Config.ESPZombieHealth then local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1); e.hpFill.Size = UDim2.fromScale(pct, 1); e.hpFill.BackgroundColor3 = col end
                 end
@@ -1026,6 +1029,7 @@ local function UpdateItemsESP(camPos)
             for _, d in ipairs(drops:GetChildren()) do
                 local pp = d:FindFirstChild("PickupPoint")
                 if pp and pp:IsA("BasePart") and math.abs(pp.Position.X - camPos.X) <= maxD and (pp.Position - camPos).Magnitude <= maxD then
+                    local dist = (pp.Position - camPos).Magnitude
                     seen[d] = true
                     local e = App.itemEntries[d]
                     if not e then
@@ -1034,7 +1038,8 @@ local function UpdateItemsESP(camPos)
                         if vis then for _, v in ipairs(vis:GetChildren()) do local id = v.Name:match("Item_(%d+)"); if id then nm = GetItemName(tonumber(id)); break end end end
                         e = NewEspEntry(pp, iColor, nm); App.itemEntries[d] = e
                     end
-                    e.bb.Adornee = pp; e.name.TextColor3 = iColor; e.dist.Text = string.format("%d m", math.floor((pp.Position - camPos).Magnitude)); e.hpBack.Visible = false
+                    e.bb.Adornee = pp; e.name.TextColor3 = iColor; e.dist.Text = string.format("%d m", math.floor(dist)); e.hpBack.Visible = false
+                    ApplyEspScale(e, dist)
                 end
             end
         end
@@ -1061,7 +1066,7 @@ end)
 
 local BW, BH, SW = 750, 588, 176
 local function ViewSize()
-    local s = App.Screen.AbsoluteSize
+    local s = App.Screen and App.Screen.AbsoluteSize or Vector2.zero
     return (s.X > 0 and s.Y > 0) and s or (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720))
 end
 local UI_BASE_SCALE = 0.85
@@ -1072,38 +1077,23 @@ local function TargetScale()
     return math.clamp(base * (Config.UIScalePercent / 100), 0.3, math.max(0.3, fit))
 end
 local function ApplyScale(animate)
-    if App.Opening or not App.MainScale then return end
+    if App.Opening or not App.MainScale or not App.Main then return end
     if animate and App.Main.Visible then Tween(App.MainScale, 0.2, { Scale = TargetScale() }, Enum.EasingStyle.Quint) else App.MainScale.Scale = TargetScale() end
-end
-
-local lastSoundAt = 0
-local function PlayToggleSound(on, big)
-    if not Config.SoundEnabled or Guard.PanicActive then return end
-    local now = os.clock()
-    if not big and (now - lastSoundAt) < 0.08 then return end
-    lastSoundAt = now
-    pcall(function()
-        local function play(id, vol, speed)
-            local s = New("Sound", { SoundId = id, Volume = vol, PlaybackSpeed = speed }, SoundService); s:Play(); Debris:AddItem(s, 2.5); return s
-        end
-        local s = play(on and "rbxasset://sounds/switch.wav" or "rbxasset://sounds/button.wav", big and 0.65 or 0.55, (on and 1.15 or 0.88) * (big and 0.9 or 1))
-        task.delay(0.35, function() if s.Parent and s.TimeLength == 0 then play("rbxasset://sounds/electronicpingshort.wav", 0.5, on and 1.3 or 0.85) end end)
-    end)
 end
 
 local function PlayOpen()
     App.AnimToken += 1; local token = App.AnimToken; App.Opening = true
-    local t = TargetScale(); local s = App.Screen.AbsoluteSize
+    local t = TargetScale(); local s = ViewSize()
     App.Main.Size = UDim2.fromOffset(BW, BH); App.Main.Position = UDim2.fromOffset(s.X * Config.FloatX, s.Y * Config.FloatY)
-    App.MainScale.Scale = t * 0.25; App.Main.Visible = true; PlayToggleSound(true, true)
+    App.MainScale.Scale = t * 0.25; App.Main.Visible = true
     Tween(App.Main, 0.3, { Position = UDim2.fromScale(Config.WindowX, Config.WindowY) }, Enum.EasingStyle.Quint)
     Tween(App.MainScale, 0.32, { Scale = t }, Enum.EasingStyle.Back)
     task.delay(0.34, function() if token == App.AnimToken then App.Opening = false end end)
 end
 
 local function PlayClose()
-    App.AnimToken += 1; local token = App.AnimToken; App.Opening = true; PlayToggleSound(false, true)
-    local s0 = App.MainScale.Scale; local s = App.Screen.AbsoluteSize
+    App.AnimToken += 1; local token = App.AnimToken; App.Opening = true
+    local s0 = App.MainScale.Scale; local s = ViewSize()
     Tween(App.Main, 0.22, { Position = UDim2.fromOffset(s.X * Config.FloatX, s.Y * Config.FloatY) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
     Tween(App.MainScale, 0.22, { Scale = s0 * 0.25 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
     task.delay(0.23, function() if token == App.AnimToken then App.Main.Visible = false; App.Main.Position = UDim2.fromScale(Config.WindowX, Config.WindowY); App.MainScale.Scale = s0; App.Opening = false end end)
@@ -1111,35 +1101,61 @@ end
 
 local function SetWindow(visible) SetConfig("WindowVisible", visible); if visible then PlayOpen() else PlayClose() end end
 
+local function ClampCenterToScreen(centerX, centerY, halfW, halfH)
+    local s = ViewSize()
+    local padX, padY = math.max(16, halfW or 0), math.max(16, halfH or 0)
+    return math.clamp(centerX, padX, math.max(padX, s.X - padX)), math.clamp(centerY, padY, math.max(padY, s.Y - padY))
+end
+
 local function SavePosition(target, kx, ky)
-    local s = App.Screen.AbsoluteSize; if s.X <= 0 or s.Y <= 0 then return end
-    local c = target.AbsolutePosition + target.AbsoluteSize / 2
-    local fx, fy = math.clamp(c.X / s.X, 0.02, 0.98), math.clamp(c.Y / s.Y, 0.02, 0.98)
+    local s = ViewSize(); if s.X <= 0 or s.Y <= 0 then return end
+    local ap, sz, pos = target.AnchorPoint, target.AbsoluteSize, target.AbsolutePosition
+    local cx, cy = ClampCenterToScreen(pos.X + (sz.X * ap.X), pos.Y + (sz.Y * ap.Y), 12, 12)
+    local fx, fy = math.clamp(cx / s.X, 0.01, 0.99), math.clamp(cy / s.Y, 0.01, 0.99)
     target.Position = UDim2.fromScale(fx, fy)
     SetConfig(kx, math.floor(fx * 10000) / 10000); SetConfig(ky, math.floor(fy * 10000) / 10000)
 end
 
-local function MakeDraggable(handle, target, kx, ky, onClick)
-    local dragging, moved = false, false
-    local dragInput, startPos, startCenter = nil, Vector3.zero, Vector2.zero
+local function MakeDraggable(handle, target, kx, ky, onClick, opts)
+    opts = opts or {}
+    local threshold = opts.threshold or 8
+    local activeType, dragging, moved = nil, false, false
+    local startPos, startCenter, lastCenter = Vector3.zero, Vector2.zero, Vector2.zero
+
     handle.InputBegan:Connect(function(input)
-        if IsPointer(input) then dragging = true; moved = false; dragInput = input; startPos = input.Position; startCenter = target.AbsolutePosition + target.AbsoluteSize / 2 end
+        if dragging or not IsPointer(input) then return end
+        activeType = input.UserInputType; dragging = true; moved = false; startPos = input.Position
+        local sz, ap = target.AbsoluteSize, target.AnchorPoint
+        startCenter = target.AbsolutePosition + Vector2.new(sz.X * ap.X, sz.Y * ap.Y); lastCenter = startCenter
+        if opts.onPress then opts.onPress() end
     end)
+
     Track(UIS.InputChanged:Connect(function(input)
-        if not dragging then return end
-        if not IsMove(input) or (input.UserInputType == Enum.UserInputType.Touch and input ~= dragInput) then return end
-        local d = input.Position - startPos; if d.Magnitude > 8 then moved = true end
-        if moved then local s = App.Screen.AbsoluteSize; target.Position = UDim2.fromOffset(math.clamp(startCenter.X + d.X, 0, s.X), math.clamp(startCenter.Y + d.Y, 0, s.Y)) end
-    end))
-    Track(UIS.InputEnded:Connect(function(input)
-        if dragging and IsPointer(input) and not (input.UserInputType == Enum.UserInputType.Touch and input ~= dragInput) then
-            dragging = false; if moved then SavePosition(target, kx, ky) elseif onClick then onClick() end
+        if not dragging or not IsMove(input) then return end
+        if activeType == Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+        if activeType == Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local d = input.Position - startPos
+        if not moved and d.Magnitude > threshold then moved = true; if opts.onDragStart then opts.onDragStart() end end
+        if moved then
+            local nx, ny = ClampCenterToScreen(startCenter.X + d.X, startCenter.Y + d.Y, 16, 16)
+            lastCenter = Vector2.new(nx, ny); target.Position = UDim2.fromOffset(nx, ny)
         end
     end))
+
+    local function finish(input)
+        if not dragging or (input and activeType and input.UserInputType ~= activeType) then return end
+        local wasMoved = moved; dragging = false; moved = false; activeType = nil
+        if wasMoved then target.Position = UDim2.fromOffset(lastCenter.X, lastCenter.Y); SavePosition(target, kx, ky) end
+        if opts.onRelease then opts.onRelease(wasMoved) end
+        if not wasMoved and onClick then onClick() end
+    end
+
+    Track(UIS.InputEnded:Connect(function(input) if IsPointer(input) then finish(input) end end))
+    Track(handle.InputEnded:Connect(function(input) if IsPointer(input) then finish(input) end end))
 end
 
 local function Toast(text, on)
-    if App.Destroyed or Guard.PanicActive then return end
+    if App.Destroyed or Guard.PanicActive or not App.Screen then return end
     if App.ActiveToast then App.ActiveToast:Destroy(); App.ActiveToast = nil end
     local t = New("TextLabel", { Size = UDim2.fromOffset(0, 36), AutomaticSize = Enum.AutomaticSize.X, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 48), BorderSizePixel = 0, Text = text, TextSize = 12, Font = FNT.M, BackgroundColor3 = Theme.Surface2, TextColor3 = Theme.Text, ZIndex = 300 }, App.Screen)
     Corner(t, 12); Stroke(t, Theme.Accent, 1, 0.35); Pad(t, 36, 18, 0, 0)
@@ -1161,8 +1177,8 @@ do
 
     local Top = New("Frame", { Size = UDim2.new(1, -56, 0, 56), Position = UDim2.fromOffset(28, 8), BackgroundColor3 = Theme.Bg, BorderSizePixel = 0, BackgroundTransparency = 0.02, ClipsDescendants = true }, App.Main); Corner(Top, 18)
     New("UIGradient", { Rotation = 0, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Theme.Stroke), ColorSequenceKeypoint.new(0.5, Theme.Accent2), ColorSequenceKeypoint.new(1, Theme.Stroke) }) }, Stroke(Top, Color3.new(1, 1, 1), 1.4, 0.2))
-    local Badge = New("Frame", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(13, 10), BackgroundColor3 = Theme.Surface2, BorderSizePixel = 0, ClipsDescendants = true }, Top); Corner(Badge, 10); Stroke(Badge, Theme.Accent2, 1.2, 0.25)
-    New("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = LOGO_ASSET_ID, ScaleType = Enum.ScaleType.Crop }, Badge)
+    local Badge = New("Frame", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(13, 10), BackgroundColor3 = Theme.Surface2, BorderSizePixel = 0 }, Top); Corner(Badge, 10); Stroke(Badge, Theme.Accent2, 1.2, 0.25)
+    local BadgeZ = Text(Badge, "Z", 18, FNT.B, Color3.new(1, 1, 1), Enum.TextXAlignment.Center); BadgeZ.Size = UDim2.fromScale(1, 1); GoldGrad(BadgeZ, 35)
     local Brand = Text(Top, "", 15, FNT.B, "Text"); Brand.RichText = true; Brand.Text = 'ZYROX <font color="#' .. Theme.Accent:ToHex() .. '">SHOP</font>'; Brand.Position = UDim2.fromOffset(58, 10); Brand.Size = UDim2.new(0, 125, 0, 22)
     local EditionTag = New("TextLabel", { Size = UDim2.fromOffset(66, 16), Position = UDim2.fromOffset(175, 13), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.85, Text = "VIP LUXURY", TextColor3 = Theme.Accent2, Font = FNT.B, TextSize = 8, BorderSizePixel = 0 }, Top); Corner(EditionTag, 4); Stroke(EditionTag, Theme.Accent, 1, 0.45)
     App.BrandSub = Text(Top, tostring(game.Name or ""), 10, FNT.R, "Muted"); App.BrandSub.Position = UDim2.fromOffset(58, 31); App.BrandSub.Size = UDim2.new(1, -280, 0, 16)
@@ -1180,6 +1196,7 @@ do
     App.TopClockLabel = Text(pill, "", 11, FNT.M, "Sub"); App.TopClockLabel.Position = UDim2.fromOffset(24, 0); App.TopClockLabel.Size = UDim2.new(1, -28, 1, 0)
     MakeDraggable(Top, App.Main, "WindowX", "WindowY")
     MaxBtn.MouseButton1Click:Connect(function()
+        if App.Opening then return end
         SetConfig("Maximized", not Config.Maximized); SetConfig("WindowX", 0.5); SetConfig("WindowY", 0.5)
         Tween(App.Main, 0.25, { Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint); ApplyScale(true)
     end)
@@ -1210,7 +1227,8 @@ local function CatGroup(name)
     local l = Text(App.CatList, name, 10, FNT.B, "Muted"); l.Size = UDim2.new(1, 0, 0, 26); l.LayoutOrder = Next(App.CatList); Pad(l, 10, 0, 6, 0); return l
 end
 local function SelectTab(id)
-    if not App.Pages[id] then id = "Home" end; SetConfig("LastTab", id)
+    if not App.Pages[id] then id = "Home" end
+    SetConfig("LastTab", id, true)
     local changed = id ~= App.CurrentTab; App.CurrentTab = id
     for pid, page in pairs(App.Pages) do page.Visible = (pid == id) end
     if changed then local p = App.Pages[id]; p.Position = UDim2.fromOffset(0, 10); Tween(p, 0.22, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint) end
@@ -1284,100 +1302,40 @@ local function AttachBadge(parent, risk, rightOffset)
 end
 
 local function Toggle(page, opts)
-    local row = Panel(page, UDim2.new(1, 0, 0, 62), "TextButton")
-    HoverRow(row)
-    Register(row, opts.title .. " " .. (opts.desc or ""))
+    local row = Panel(page, UDim2.new(1, 0, 0, 62), "TextButton"); HoverRow(row); Register(row, opts.title .. " " .. (opts.desc or ""))
     local rowStroke = row:FindFirstChildOfClass("UIStroke")
-
-    local statusDot = New("Frame", {
-        Size = UDim2.fromOffset(8, 8),
-        Position = UDim2.fromOffset(18, 17),
-        BackgroundColor3 = RGB(70, 220, 120),
-        BorderSizePixel = 0,
-        Visible = false,
-        ZIndex = 3,
-    }, row)
-    Corner(statusDot, 4)
-
+    local statusDot = New("Frame", { Size = UDim2.fromOffset(8, 8), Position = UDim2.fromOffset(18, 17), BackgroundColor3 = RGB(70, 220, 120), BorderSizePixel = 0, Visible = false, ZIndex = 3 }, row); Corner(statusDot, 4)
     local tw = opts.badge and -154 or -92
-    local title = Text(row, opts.title, 13.5, FNT.B, "Text")
-    title.Position = UDim2.fromOffset(18, 11)
-    title.Size = UDim2.new(1, tw, 0, 20)
-
-    local desc = Text(row, opts.desc or "", 11.5, FNT.R, "Sub")
-    desc.Position = UDim2.fromOffset(18, 32)
-    desc.Size = UDim2.new(1, tw, 0, 18)
+    local title = Text(row, opts.title, 13.5, FNT.B, "Text"); title.Position = UDim2.fromOffset(18, 11); title.Size = UDim2.new(1, tw, 0, 20)
+    local desc = Text(row, opts.desc or "", 11.5, FNT.R, "Sub"); desc.Position = UDim2.fromOffset(18, 32); desc.Size = UDim2.new(1, tw, 0, 18)
     AttachBadge(row, opts.badge)
-
-    local track = New("Frame", { Size = UDim2.fromOffset(46, 24), Position = UDim2.new(1, -62, 0.5, -12), BackgroundColor3 = Theme.Button, BorderSizePixel = 0 }, row)
-    Corner(track, 12)
-    local tStroke = Stroke(track, Theme.Stroke, 1, 0.2)
-
-    local fill = New("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1 }, track)
-    Corner(fill, 12)
-    GoldGrad(fill, 0)
-
-    local knob = New("Frame", { Size = UDim2.fromOffset(18, 18), Position = UDim2.fromOffset(3, 3), BorderSizePixel = 0 }, track)
-    Corner(knob, 9)
-
+    local track = New("Frame", { Size = UDim2.fromOffset(46, 24), Position = UDim2.new(1, -62, 0.5, -12), BackgroundColor3 = Theme.Button, BorderSizePixel = 0 }, row); Corner(track, 12); local tStroke = Stroke(track, Theme.Stroke, 1, 0.2)
+    local fill = New("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1 }, track); Corner(fill, 12); GoldGrad(fill, 0)
+    local knob = New("Frame", { Size = UDim2.fromOffset(18, 18), Position = UDim2.fromOffset(3, 3), BorderSizePixel = 0 }, track); Corner(knob, 9)
     local state = Config[opts.key] == true
-
     local function updateStatus()
-        if not state then
-            statusDot.Visible = false
-            title.Position = UDim2.fromOffset(18, 11)
-            desc.Position = UDim2.fromOffset(18, 32)
-            return
-        end
-        local okCall, result = true, true
-        if opts.check then okCall, result = pcall(opts.check) end
-        statusDot.Visible = true
-        statusDot.BackgroundColor3 = (okCall and result == true) and RGB(70, 220, 120) or RGB(235, 75, 90)
-        title.Position = UDim2.fromOffset(32, 11)
-        desc.Position = UDim2.fromOffset(32, 32)
+        if not state then statusDot.Visible = false; title.Position = UDim2.fromOffset(18, 11); desc.Position = UDim2.fromOffset(18, 32); return end
+        local okCall, result = true, true; if opts.check then okCall, result = pcall(opts.check) end
+        statusDot.Visible = true; statusDot.BackgroundColor3 = (okCall and result == true) and RGB(70, 220, 120) or RGB(235, 75, 90)
+        title.Position = UDim2.fromOffset(32, 11); desc.Position = UDim2.fromOffset(32, 32)
     end
-
     local function render(animate)
         Apply(fill, animate, { BackgroundTransparency = state and 0 or 1 })
-        Apply(knob, animate, {
-            Position = state and UDim2.fromOffset(25, 3) or UDim2.fromOffset(3, 3),
-            BackgroundColor3 = state and Theme.OnAccent or Theme.Sub,
-        })
+        Apply(knob, animate, { Position = state and UDim2.fromOffset(25, 3) or UDim2.fromOffset(3, 3), BackgroundColor3 = state and Theme.OnAccent or Theme.Sub })
         tStroke.Color = state and Theme.Accent2 or Theme.Stroke
-        if rowStroke then
-            rowStroke.Color = state and Theme.Accent or Theme.Stroke
-            rowStroke.Transparency = state and 0.45 or 0.3
-        end
+        if rowStroke then rowStroke.Color = state and Theme.Accent or Theme.Stroke; rowStroke.Transparency = state and 0.45 or 0.3 end
         updateStatus()
     end
     render(false)
-
-    local function set(v, fire)
-        state = v
-        SetConfig(opts.key, v)
-        render(true)
-        if fire then
-            PlayToggleSound(v)
-            task.spawn(function()
-                if opts.callback then opts.callback(v) end
-                for _, fn in ipairs(App.StatusCheckers) do pcall(fn) end
-            end)
-        end
-    end
-
-    row.MouseButton1Click:Connect(function() set(not state, true) end)
+    row.MouseButton1Click:Connect(function()
+        state = not state; SetConfig(opts.key, state); render(true)
+        SafeCall(opts.callback, state)
+        task.spawn(function() for _, fn in ipairs(App.StatusCheckers) do pcall(fn) end end)
+    end)
     App.StatusCheckers[#App.StatusCheckers + 1] = updateStatus
-    App.Refreshers[#App.Refreshers + 1] = function()
-        state = Config[opts.key] == true
-        render(false)
-        if opts.callback then task.spawn(opts.callback, state) end
-    end
-    if opts.callback then
-        task.defer(function()
-            opts.callback(state)
-            updateStatus()
-        end)
-    end
+    App.Refreshers[#App.Refreshers + 1] = function() state = Config[opts.key] == true; render(false); SafeCall(opts.callback, state) end
+    SafeDefer(opts.callback, state)
+    task.defer(updateStatus)
 end
 
 local function Slider(page, opts)
@@ -1399,22 +1357,22 @@ local function Slider(page, opts)
         v = math.floor(v * 1000 + 0.5) / 1000; if v == 0 then v = 0 end
         if v == value and fire then show(); return end
         value = v; show()
-        if fire then SetConfig(opts.key, v); if opts.callback then task.spawn(opts.callback, v) end end
+        if fire then SetConfig(opts.key, v); SafeCall(opts.callback, v) end
     end
     val.Focused:Connect(function() pillStroke.Color = Theme.Text; pillStroke.Transparency = 0; val.Text = string.format("%g", value) end)
     val.FocusLost:Connect(function()
         pillStroke.Color = Theme.Accent; pillStroke.Transparency = 0.4
         local num = tonumber(val.Text:match("[%-%.%d]+") or "")
-        if num then PlayToggleSound(true); setValue(num, true, true) else show() end
+        if num then setValue(num, true, true) else show() end
     end)
     local dragging = false
     local function fromX(x) setValue(min + (max - min) * math.clamp((x - bar.AbsolutePosition.X) / math.max(1, bar.AbsoluteSize.X), 0, 1), true, false) end
     hit.InputBegan:Connect(function(input) if IsPointer(input) then dragging = true; page.ScrollingEnabled = false; knob.Size = UDim2.fromOffset(19, 19); fromX(input.Position.X) end end)
-    Track(UIS.InputChanged:Connect(function(input) if not dragging then return end; if IsMove(input) then fromX(input.Position.X) end end))
+    Track(UIS.InputChanged:Connect(function(input) if dragging and IsMove(input) then fromX(input.Position.X) end end))
     Track(UIS.InputEnded:Connect(function(input) if dragging and IsPointer(input) then dragging = false; page.ScrollingEnabled = true; knob.Size = UDim2.fromOffset(16, 16) end end))
     show()
-    App.Refreshers[#App.Refreshers + 1] = function() value = math.clamp(Config[opts.key] or min, min, max); if value == 0 then value = 0 end; show(); if opts.callback then task.spawn(opts.callback, value) end end
-    if opts.callback then task.defer(opts.callback, value) end
+    App.Refreshers[#App.Refreshers + 1] = function() value = math.clamp(Config[opts.key] or min, min, max); if value == 0 then value = 0 end; show(); SafeCall(opts.callback, value) end
+    SafeDefer(opts.callback, value)
 end
 
 local function Dropdown(page, opts)
@@ -1433,11 +1391,11 @@ local function Dropdown(page, opts)
         local optBtn = New("TextButton", { Size = UDim2.new(1, 0, 0, itemH), BackgroundColor3 = Theme.Surface2, TextColor3 = Theme.Text, BorderSizePixel = 0, Text = "   " .. tostring(opt), TextSize = 12, Font = FNT.M, TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false }, listHolder); Corner(optBtn, 7)
         optBtn.MouseEnter:Connect(function() optBtn.BackgroundColor3 = Theme.Button; optBtn.TextColor3 = Theme.Accent2 end)
         optBtn.MouseLeave:Connect(function() optBtn.BackgroundColor3 = Theme.Surface2; optBtn.TextColor3 = Theme.Text end)
-        optBtn.MouseButton1Click:Connect(function() current = opt; selText.Text = tostring(opt); SetConfig(opts.key, opt); PlayToggleSound(true); toggleDrop(); if opts.callback then task.spawn(opts.callback, opt) end end)
+        optBtn.MouseButton1Click:Connect(function() current = opt; selText.Text = tostring(opt); SetConfig(opts.key, opt); toggleDrop(); SafeCall(opts.callback, opt) end)
     end
     headBtn.MouseButton1Click:Connect(toggleDrop)
-    App.Refreshers[#App.Refreshers + 1] = function() current = Config[opts.key] or options[1] or "-"; selText.Text = tostring(current); if opts.callback then task.spawn(opts.callback, current) end end
-    if opts.callback then task.defer(opts.callback, current) end
+    App.Refreshers[#App.Refreshers + 1] = function() current = Config[opts.key] or options[1] or "-"; selText.Text = tostring(current); SafeCall(opts.callback, current) end
+    SafeDefer(opts.callback, current)
 end
 
 local function ColorPicker(page, opts)
@@ -1456,10 +1414,10 @@ local function ColorPicker(page, opts)
     for _, sw in ipairs(ColorSwatches) do
         local btn = New("TextButton", { Size = UDim2.fromOffset(22, 22), BackgroundColor3 = HexToColor3(sw.hex), BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = Next(swatchHolder) }, swatchHolder); Corner(btn, 6)
         buttons[#buttons + 1] = { stroke = Stroke(btn, Theme.Stroke, 1, 0.4), hex = sw.hex }
-        btn.MouseButton1Click:Connect(function() SetConfig(opts.key, sw.hex); PlayToggleSound(true); updateVisual(); if opts.callback then task.spawn(opts.callback, sw.hex) end end)
+        btn.MouseButton1Click:Connect(function() SetConfig(opts.key, sw.hex); updateVisual(); SafeCall(opts.callback, sw.hex) end)
     end
     updateVisual()
-    App.Refreshers[#App.Refreshers + 1] = function() updateVisual(); if opts.callback then task.spawn(opts.callback, Config[opts.key]) end end
+    App.Refreshers[#App.Refreshers + 1] = function() updateVisual(); SafeCall(opts.callback, Config[opts.key]) end
 end
 
 local MouseDisplayNames = { MouseButton1 = "คลิกซ้าย (MB1)", MouseButton2 = "คลิกขวา (MB2)", MouseButton3 = "คลิกกลาง (MB3)" }
@@ -1473,17 +1431,17 @@ local function Keybind(page, opts)
     local keyText = Text(keyBox, MouseDisplayNames[tostring(Config[opts.key] or fallback)] or tostring(Config[opts.key] or fallback), 11, FNT.B, "Accent2", Enum.TextXAlignment.Center); keyText.Size = UDim2.fromScale(1, 1)
     local listening, listenReady, listenTick = false, false, 0
     local function updateLabel() local raw = tostring(Config[opts.key] or fallback); keyText.Text = listening and "กดปุ่ม / คลิกเมาส์..." or (MouseDisplayNames[raw] or raw); keyStroke.Color = listening and Theme.Text or Theme.Accent end
-    row.MouseButton1Click:Connect(function() if listening then return end; listening = true; listenReady = false; listenTick = tick(); App.BindingKey = true; PlayToggleSound(true); updateLabel() end)
+    row.MouseButton1Click:Connect(function() if listening then return end; listening = true; listenReady = false; listenTick = tick(); App.BindingKey = true; updateLabel() end)
     Track(UIS.InputEnded:Connect(function(input) if listening and not listenReady and IsPointer(input) then listenReady = true end end))
     Track(UIS.InputBegan:Connect(function(input)
         if not listening or (not listenReady and (tick() - listenTick) < 0.2) then return end
         if input.UserInputType == Enum.UserInputType.Keyboard then
             listening = false; listenReady = false; task.defer(function() App.BindingKey = false end)
-            if input.KeyCode ~= Enum.KeyCode.Escape and input.KeyCode ~= Enum.KeyCode.Unknown then SetConfig(opts.key, input.KeyCode.Name); PlayToggleSound(true); if opts.callback then task.spawn(opts.callback, input.KeyCode.Name) end end
+            if input.KeyCode ~= Enum.KeyCode.Escape and input.KeyCode ~= Enum.KeyCode.Unknown then SetConfig(opts.key, input.KeyCode.Name); SafeCall(opts.callback, input.KeyCode.Name) end
             updateLabel()
         elseif opts.allowMouse and input.UserInputType.Name:sub(1, 11) == "MouseButton" then
             listening = false; listenReady = false; task.defer(function() App.BindingKey = false end)
-            SetConfig(opts.key, input.UserInputType.Name); PlayToggleSound(true); if opts.callback then task.spawn(opts.callback, input.UserInputType.Name) end; updateLabel()
+            SetConfig(opts.key, input.UserInputType.Name); SafeCall(opts.callback, input.UserInputType.Name); updateLabel()
         end
     end))
     App.Refreshers[#App.Refreshers + 1] = function() listening = false; listenReady = false; updateLabel() end
@@ -1494,7 +1452,7 @@ local function InfoLabel(page, text)
 end
 
 --==================================================
--- MOBILE BUTTON & STATS HUD (Balanced Assignments)
+-- MOBILE BUTTON & STATS HUD
 --==================================================
 
 local function RefreshMobileBtnVisual()
@@ -1515,18 +1473,14 @@ do
     Corner(App.MobileBtn, 999); App.MobileStroke = Stroke(App.MobileBtn, Theme.Accent, 2, 0.15)
     App.MobileIcon = Icon(App.MobileBtn, "target", (Config.MobileBtnSize * 0.5) - 9, (Config.MobileBtnSize * 0.5) - 15); App.MobileIcon(Theme.Accent2)
     App.MobileText = Text(App.MobileBtn, "LOCK", 10, FNT.B, "Text", Enum.TextXAlignment.Center); App.MobileText.Size = UDim2.new(1, 0, 0, 16); App.MobileText.Position = UDim2.new(0, 0, 0.5, 6)
-    local dragging, moved = false, false
-    local dragInput, startPos, startCenter = nil, Vector3.zero, Vector2.zero
-    App.MobileBtn.InputBegan:Connect(function(input) if IsPointer(input) then dragging = true; moved = false; dragInput = input; startPos = input.Position; startCenter = App.MobileBtn.AbsolutePosition + App.MobileBtn.AbsoluteSize / 2; if Config.MobileBtnMode == "กดค้าง (Hold)" then App.MobileLocked = true; RefreshMobileBtnVisual() end end end)
-    Track(UIS.InputChanged:Connect(function(input) if not dragging then return end; if not IsMove(input) or (input.UserInputType == Enum.UserInputType.Touch and input ~= dragInput) then return end; local d = input.Position - startPos; if d.Magnitude > 10 then moved = true end; if moved then local s = App.Screen.AbsoluteSize; App.MobileBtn.Position = UDim2.fromOffset(math.clamp(startCenter.X + d.X, 0, s.X), math.clamp(startCenter.Y + d.Y, 0, s.Y)) end end))
-    Track(UIS.InputEnded:Connect(function(input)
-        if dragging and IsPointer(input) and not (input.UserInputType == Enum.UserInputType.Touch and input ~= dragInput) then
-            dragging = false; dragInput = nil
-            if Config.MobileBtnMode == "กดค้าง (Hold)" then App.MobileLocked = false; RefreshMobileBtnVisual()
-            elseif not moved and Config.MobileBtnMode == "กดเปิด/ปิด (Toggle)" then App.MobileLocked = not App.MobileLocked; PlayToggleSound(App.MobileLocked); RefreshMobileBtnVisual() end
-            if moved then SavePosition(App.MobileBtn, "MobileBtnX", "MobileBtnY") end
-        end
-    end))
+    MakeDraggable(App.MobileBtn, App.MobileBtn, "MobileBtnX", "MobileBtnY", function()
+        if Config.MobileBtnMode == "กดเปิด/ปิด (Toggle)" then App.MobileLocked = not App.MobileLocked; RefreshMobileBtnVisual() end
+    end, {
+        threshold = 12,
+        onPress = function() if Config.MobileBtnMode == "กดค้าง (Hold)" then App.MobileLocked = true; RefreshMobileBtnVisual() end end,
+        onDragStart = function() if Config.MobileBtnMode == "กดค้าง (Hold)" then App.MobileLocked = false; RefreshMobileBtnVisual() end end,
+        onRelease = function() if Config.MobileBtnMode == "กดค้าง (Hold)" then App.MobileLocked = false; RefreshMobileBtnVisual() end end,
+    })
     RefreshMobileBtnVisual()
 end
 
@@ -1548,7 +1502,7 @@ local function GetPing()
     return (ok and type(v) == "number") and math.floor(v + 0.5) or 0
 end
 local function RefreshStats()
-    if not App.FpsLabel then return end
+    if not App.FpsLabel or not App.MsLabel then return end
     local fc, mc, muted = Level(App.Metrics.fps, 50, 30, true), Level(App.Metrics.ping, 80, 160, false), "#" .. Theme.Muted:ToHex()
     App.FpsLabel.Text = string.format('<font color="#%s"><b>%d</b></font> <font color="%s">FPS</font>', fc:ToHex(), App.Metrics.fps, muted)
     App.MsLabel.Text = string.format('<font color="#%s"><b>%d</b></font> <font color="%s">MS</font>', mc:ToHex(), App.Metrics.ping, muted)
@@ -1612,16 +1566,8 @@ do
         HomeUI.PerfAvg = Text(PerfCard, "", 11, FNT.M, "Sub", Enum.TextXAlignment.Right); HomeUI.PerfAvg.Position = UDim2.new(0.5, 0, 0, 12); HomeUI.PerfAvg.Size = UDim2.new(0.5, -18, 0, 18)
         local bars = New("Frame", { Size = UDim2.new(1, -36, 0, 64), Position = UDim2.fromOffset(18, 38), BackgroundTransparency = 1 }, PerfCard)
         for i = 1, 24 do
-            local bar = New("Frame", {
-                Size = UDim2.new(1 / 24, -2, 0, 2),
-                AnchorPoint = Vector2.new(0, 1),
-                Position = UDim2.new((i - 1) / 24, 1, 1, 0),
-                BorderSizePixel = 0,
-                BackgroundTransparency = 1,
-            }, bars)
-            Corner(bar, 2)
-            HomeUI.PerfBar[i] = bar
-            HomeUI.PerfHist[i] = 0
+            local bar = New("Frame", { Size = UDim2.new(1 / 24, -2, 0, 2), AnchorPoint = Vector2.new(0, 1), Position = UDim2.new((i - 1) / 24, 1, 1, 0), BorderSizePixel = 0, BackgroundTransparency = 1 }, bars)
+            Corner(bar, 2); HomeUI.PerfBar[i] = bar; HomeUI.PerfHist[i] = 0
         end
     end
 end
@@ -1644,25 +1590,22 @@ local function RefreshHome()
         local b = HomeUI.PerfBar[i]
         if b and b:IsA("GuiObject") then
             b.Size = UDim2.new(1 / 24, -2, math.clamp(v / peak, 0.04, 1), 0)
-            b.BackgroundColor3 = Level(v, 50, 30, true)
-            b.BackgroundTransparency = v == 0 and 1 or 0.08
+            b.BackgroundColor3 = Level(v, 50, 30, true); b.BackgroundTransparency = v == 0 and 1 or 0.08
         end
     end
     HomeUI.PerfAvg.Text = "เฉลี่ย " .. tostring(cnt > 0 and math.floor(sum / cnt + 0.5) or 0) .. " FPS"
 end
 
 task.spawn(function()
-    while App.Screen.Parent and not App.Destroyed do
-        local homeVisible = (not Guard.PanicActive) and App.Main.Visible and App.CurrentTab == "Home"
-        if App.StatsGui.Enabled or homeVisible then App.Metrics.ping = GetPing() end
-        if App.StatsGui.Enabled then RefreshStats() end
-        if App.Main.Visible and not Guard.PanicActive then
-            App.TopClockLabel.Text = os.date("%H:%M:%S") .. " • " .. tostring(App.Metrics.fps)
-            if homeVisible then
-                RefreshHome()
-            else
-                for _, fn in ipairs(App.StatusCheckers) do pcall(fn) end
-            end
+    while App.Screen and App.Screen.Parent and not App.Destroyed do
+        local statsVisible = (App.StatsGui ~= nil) and App.StatsGui.Enabled == true
+        local mainVisible = (App.Main ~= nil) and App.Main.Visible == true
+        local homeVisible = (not Guard.PanicActive) and mainVisible and App.CurrentTab == "Home"
+        if statsVisible or homeVisible then App.Metrics.ping = GetPing() end
+        if statsVisible then RefreshStats() end
+        if mainVisible and not Guard.PanicActive then
+            if App.TopClockLabel then App.TopClockLabel.Text = os.date("%H:%M:%S") .. " • " .. tostring(App.Metrics.fps) end
+            if homeVisible then RefreshHome() else for _, fn in ipairs(App.StatusCheckers) do pcall(fn) end end
         end
         task.wait(1)
     end
@@ -1677,28 +1620,28 @@ do
     Section(P, "AIMBOT (PC)")
     Toggle(P, { key = "Aimbot", title = "เปิดใช้งาน Aimbot", desc = "เปิดระบบ Aimbot ตามโหมดที่เลือก", badge = "risk", check = function() return workspace.CurrentCamera ~= nil and (Config.AimMode ~= "Mouse" or HasMouseMoveRel) end })
     Dropdown(P, { key = "AimMode", title = "โหมดการล็อค (Camera / Mouse)", desc = "Camera = ดึงมุมกล้อง | Mouse = ขยับเมาส์", options = { "Camera", "Mouse" }, callback = function(opt) if opt == "Mouse" and not HasMouseMoveRel then Toast("ตัวรันนี้ไม่รองรับคุมเมาส์") end end })
-    Toggle(P, { key = "AlwaysAim", title = "ล็อคตลอดเวลา (Always Aim)", desc = "ทำงานทันทีโดยไม่ต้องกดปุ่มค้าง", check = function() return Config.Aimbot == true end })
-    Keybind(P, { key = "AimKey", default = "MouseButton2", allowMouse = true, title = "ปุ่มกดล็อคเป้า (Aim Key)", desc = "รองรับเมาส์และคีย์บอร์ด" })
-    Toggle(P, { key = "SilentAim", title = "Silent Aim", desc = "เบี่ยงทิศทางกระสุนเข้าเป้า", badge = "risk", check = function() return App.SilentHookSuccess == true end })
-    Toggle(P, { key = "AutoFire", title = "ยิงอัตโนมัติ (Auto Fire)", desc = "กดยิงเมื่อล็อคเป้าสำเร็จ", badge = "risk", check = function() return Config.Aimbot or Config.SilentAim or Config.MobileAimbot end })
-    Toggle(P, { key = "VisibleOnly", title = "ล็อคเฉพาะตัวที่มองเห็น", desc = "ไม่ล็อคเป้าหลังกำแพง", check = function() return Config.Aimbot or Config.SilentAim or Config.MobileAimbot end })
-    Dropdown(P, { key = "AimPart", title = "ส่วนที่ล็อค", desc = "Head / Neck / Chest", options = { "Head", "Neck", "Chest" } })
-    Slider(P, { key = "AimOffsetX", title = "แกน X Offset", desc = "ซ้าย (-) / ขวา (+)", min = -3, max = 3, step = 0.05 })
-    Slider(P, { key = "AimOffsetY", title = "แกน Y Offset", desc = "ต่ำ (-) / สูง (+)", min = -3, max = 3, step = 0.05 })
-    Section(P, "FOV (PC / Mobile)")
-    Toggle(P, { key = "ShowFOV", title = "แสดงวงกลม FOV", desc = "ขอบเขตตรวจจับกลางจอ", check = function() return App.FovGui ~= nil and (Config.Aimbot or Config.SilentAim or Config.MobileAimbot) end })
-    ColorPicker(P, { key = "FOVColor", title = "สีวงกลม FOV", desc = "เลือกสี FOV", callback = function(hex) App.FovStroke.Color = HexToColor3(hex, Theme.Accent) end })
-    Slider(P, { key = "AimFOV", title = "ขนาดวง FOV", desc = "15 - 300 px", min = 15, max = 300, step = 5, suffix = " px", callback = function(v) lastFovRadius = v; App.FovCircle.Size = UDim2.fromOffset(v * 2, v * 2) end })
+    Toggle(P, { key = "AlwaysAim", title = "ล็อคตลอดเวลา", desc = "ทำงานทันทีโดยไม่ต้องกดปุ่มค้าง", check = function() return Config.Aimbot == true end })
+    Keybind(P, { key = "AimKey", default = "MouseButton2", allowMouse = true, title = "ปุ่มกดล็อคเป้า", desc = "รองรับเมาส์และคีย์บอร์ด" })
     Slider(P, { key = "AimSmooth", title = "ความนุ่มนวล", desc = "0 = ทันที", min = 0, max = 1, step = 0.05 })
+    Toggle(P, { key = "VisibleOnly", title = "เช็คหลังกำแพง", desc = "ไม่ล็อคเป้าหลังกำแพง", check = function() return Config.Aimbot or Config.SilentAim or Config.MobileAimbot end })
+    Dropdown(P, { key = "AimPart", title = "ส่วนที่ล็อค", desc = "Head / Neck / Chest", options = { "Head", "Neck", "Chest" } })
     Slider(P, { key = "AimMaxDist", title = "ระยะล็อคสูงสุด", desc = "เมตร", min = 50, max = 3000, step = 50, suffix = " m" })
-    Section(P, "เป้ากลางจอ (PC / Mobile)")
+    Toggle(P, { key = "SilentAim", title = "Silent Aim", desc = "เบี่ยงทิศทางกระสุนเข้าเป้า", badge = "risk", check = function() return App.SilentHookSuccess == true end })
+    Toggle(P, { key = "AutoFire", title = "ยิงอัตโนมัติ", desc = "กดยิงเมื่อล็อคเป้าสำเร็จ", badge = "risk", check = function() return Config.Aimbot or Config.SilentAim or Config.MobileAimbot end })
+    Slider(P, { key = "AimOffsetX", title = "แกน X", desc = "ซ้าย (-) / ขวา (+)", min = -3, max = 3, step = 0.05 })
+    Slider(P, { key = "AimOffsetY", title = "แกน Y", desc = "ต่ำ (-) / สูง (+)", min = -3, max = 3, step = 0.05 })
+    Section(P, "FOV")
+    Toggle(P, { key = "ShowFOV", title = "แสดงวงกลม FOV", desc = "ขอบเขตตรวจจับกลางจอ", check = function() return App.FovGui ~= nil and (Config.Aimbot or Config.SilentAim or Config.MobileAimbot) end })
+    ColorPicker(P, { key = "FOVColor", title = "สีวงกลม FOV", desc = "เลือกสี FOV", callback = function(hex) if App.FovStroke then App.FovStroke.Color = HexToColor3(hex, Theme.Accent) end end })
+    Slider(P, { key = "AimFOV", title = "ขนาดวง FOV", desc = "15 - 300 px", min = 15, max = 300, step = 5, suffix = " px", callback = function(v) lastFovRadius = v; if App.FovCircle then App.FovCircle.Size = UDim2.fromOffset(v * 2, v * 2) end end })
+    Section(P, "เป้ากลางจอ")
     Toggle(P, { key = "CrosshairEnabled", title = "เปิดใช้งานเป้ากลางจอ", desc = "แสดงเป้าเล็งกลางจอ", check = function() return App.CrosshairGui ~= nil end, callback = RebuildCrosshair })
     Dropdown(P, { key = "CrosshairStyle", title = "รูปแบบเป้า", desc = "เลือกสไตล์", options = { "กากบาท (Cross)", "กากบาท + จุด (Cross + Dot)", "จุด (Dot)", "วงกลม (Circle)", "ตัว T (T-Shape)" }, callback = RebuildCrosshair })
     Slider(P, { key = "CrosshairSize", title = "ขนาดเป้า", desc = "4 - 40 px", min = 4, max = 40, step = 1, suffix = " px", callback = RebuildCrosshair })
     ColorPicker(P, { key = "CrosshairColor", title = "สีเป้า", desc = "เลือกสี", callback = RebuildCrosshair })
     Section(P, "AIMBOT (Mobile)")
-    Toggle(P, { key = "MobileAimbot", title = "เปิดใช้งาน Aimbot มือถือ", desc = "ล็อคเป้าสำหรับทัชสกรีน", badge = "risk", check = function() return workspace.CurrentCamera ~= nil end, callback = function(v) if not v then App.MobileLocked = false end; RefreshMobileBtnVisual() end })
-    Toggle(P, { key = "MobileADSLock", title = "เล็งเพื่อล็อคหัว (ADS)", desc = "ล็อคเมื่อซูม/เล็ง", check = function() return Config.MobileAimbot == true end })
+    Toggle(P, { key = "MobileAimbot", title = "เปิดใช้งาน Aimbot", desc = "ล็อคเป้าสำหรับทัชสกรีน", badge = "risk", check = function() return workspace.CurrentCamera ~= nil end, callback = function(v) if not v then App.MobileLocked = false end; RefreshMobileBtnVisual() end })
+    Toggle(P, { key = "MobileADSLock", title = "เล็งเพื่อล็อคหัว", desc = "ล็อคเมื่อซูม/เล็ง", check = function() return Config.MobileAimbot == true end })
     Toggle(P, { key = "MobileLockBtn", title = "แสดงปุ่มล็อคลอย", desc = "ลากย้ายได้", check = function() return Config.MobileAimbot == true and Config.MobileBtnMode ~= "ล็อคอัตโนมัติ (Auto)" end, callback = RefreshMobileBtnVisual })
     Dropdown(P, { key = "MobileBtnMode", title = "โหมดปุ่มมือถือ", desc = "Hold / Toggle / Auto", options = { "กดค้าง (Hold)", "กดเปิด/ปิด (Toggle)", "ล็อคอัตโนมัติ (Auto)" }, callback = function() App.MobileLocked = false; RefreshMobileBtnVisual() end })
     Slider(P, { key = "MobileBtnSize", title = "ขนาดปุ่มมือถือ", desc = "45 - 110 px", min = 45, max = 110, step = 5, suffix = " px", callback = RefreshMobileBtnVisual })
@@ -1706,13 +1649,13 @@ end
 
 do
     local P = MakePage("PVP", "PVP", "กระสุนดูดหัวผู้เล่น • ยิงตัวเข้าหัว"); AddSearchBar(P, "ค้นหา PVP...")
-    Section(P, "กระสุนดูดหัวผู้เล่น (PC / Mobile)")
+    Section(P, "กระสุนดูดหัวผู้เล่น")
     Toggle(P, { key = "PVPSilentAim", title = "เปิดใช้งานกระสุนดูดหัวผู้เล่น", desc = "แยกจาก Farm", badge = "risk", check = function() return App.SilentHookSuccess == true end })
     Toggle(P, { key = "PVPTeamCheck", title = "กรองเพื่อนร่วมทีม", desc = "ไม่ล็อคทีมเดียวกัน", badge = "safe" })
-    Slider(P, { key = "PVPFOV", title = "ขอบเขต PVP FOV", desc = "20 - 400 px", min = 20, max = 400, step = 10, suffix = " px" })
-    Slider(P, { key = "PVPMaxDist", title = "ระยะยิงสูงสุด PVP", desc = "เมตร", min = 50, max = 2500, step = 50, suffix = " m" })
+    Slider(P, { key = "PVPFOV", title = "ขอบเขตFOV", desc = "20 - 400 px", min = 20, max = 400, step = 10, suffix = " px" })
+    Slider(P, { key = "PVPMaxDist", title = "ระยะยิงสูงสุด", desc = "เมตร", min = 50, max = 2500, step = 50, suffix = " m" })
     Slider(P, { key = "PVPHeadChance", title = "โอกาสเข้าหัว %", desc = "0 - 100%", min = 0, max = 100, step = 5, suffix = "%" })
-    Section(P, "ยิงตัวเข้าหัว (PC / Mobile)")
+    Section(P, "ยิงตัวเข้าหัว")
     Toggle(P, { key = "BodyToHead", title = "เปิดใช้งานยิงตัวเข้าหัว", desc = "เบี่ยงจุดตกไปที่หัว", badge = "risk", check = function() return App.SilentHookSuccess == true end })
     Toggle(P, { key = "BodyToHeadPlayersOnly", title = "เฉพาะผู้เล่น", desc = "กรองเฉพาะผู้เล่น", badge = "safe" })
     Dropdown(P, { key = "BodyToHeadPart", title = "จุดเล็งหลัก", desc = "Head / Neck / Random", options = { "Head", "Neck", "Random" } })
@@ -1720,7 +1663,8 @@ end
 
 do
     local P = MakePage("Functions", "ESP", "มองทะลุผู้เล่นและไอเทม"); AddSearchBar(P, "ค้นหา ESP...")
-    Section(P, "ESP ผู้เล่น (PC / Mobile)")
+    Section(P, "ESP ผู้เล่น")
+    Slider(P, { key = "ESPScale", title = "ขนาด ESP", desc = "ย่อ/ขยายชื่อ ระยะ และหลอดเลือด", min = 0.5, max = 1.2, step = 0.05, suffix = "x", callback = RefreshAllEspScale })
     Slider(P, { key = "PlayerDist", title = "ระยะผู้เล่น", desc = "เมตร", min = 50, max = 3000, step = 50, suffix = " m" })
     Toggle(P, { key = "ESPPlayers", title = "ESP ผู้เล่น", desc = "แสดงป้ายผู้เล่น", badge = "safe", check = function() return App.EspGui ~= nil end })
     Toggle(P, { key = "ESPName", title = "แสดงชื่อ", desc = "DisplayName", check = function() return Config.ESPPlayers == true end })
@@ -1738,20 +1682,8 @@ do
 end
 
 do
-    local P = MakePage("Extra", "ฟังก์ชันเสริม", "Auto Med • Recoil / Spread • Fast Pickup • Anti-AFK • BoostFPS"); AddSearchBar(P, "ค้นหา Extra...")
-    local VirtualUser = game:GetService("VirtualUser")
-    local Lighting = game:GetService("Lighting")
+    local P = MakePage("Extra", "ฟังก์ชันเสริม", "Auto Med • Recoil / Spread • Fast Pickup • Anti-AFK"); AddSearchBar(P, "ค้นหา Extra...")
     local EX = { flags = App.ExtraFlags, lastMed = 0, lastPitch = nil, pickupInitDone = false, keyMap = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six }, medWords = { "ยา", "ปฐมพยาบาล", "ผ้าพัน", "เข็ม", "มอร์ฟีน", "bandage", "medkit", "medic", "syringe", "morphine", "painkiller", "antibiotic", "heal", "firstaid", "salve", "antidote", "vitamin" } }
-    local gcAttempts, lastGcTry = 0, 0
-    local function RefreshState()
-        if App.ExtraState or gcAttempts >= 3 then return end
-        local now = os.clock()
-        if (now - lastGcTry) < 20 then return end
-        lastGcTry = now; gcAttempts += 1
-        local found; pcall(function() if not getgc then return end; for _, v in pairs(getgc(true)) do if type(v) == "table" and v.health and v.quickslots and v.medicalCooldownUntil then found = v; break end end end)
-        if found then App.ExtraState = found end
-    end
-    task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.AutoMed and not Guard.PanicActive and not App.ExtraState then RefreshState() end; task.wait(5) end end)
     local function HudSlots()
         local out = {}; local hud = PlayerGui:FindFirstChild("WarZGameplayHUD"); local q = hud and hud:FindFirstChild("Quickslots"); if not q then return out end
         for i = 1, 6 do local slot = q:FindFirstChild("Slot" .. i); if slot then local nm, qty = slot:FindFirstChild("ItemName"), slot:FindFirstChild("Quantity"); local name = nm and nm.Text or ""; if name ~= "" then local l = name:lower(); local isMed = false; for _, w in ipairs(EX.medWords) do if l:find(w, 1, true) then isMed = true; break end end; out[i] = { qty = qty and tonumber(qty.Text) or 0, med = isMed } end end end
@@ -1763,19 +1695,11 @@ do
                 pcall(function()
                     local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
                     if hum and hum.Health > 0 and hum.Health <= EX.flags.HealAt and (os.clock() - EX.lastMed) >= EX.flags.MedDelay then
-                        local slots = HudSlots()
-                        local total, best, bestQty = 0, nil, -1
-                        for i, s in pairs(slots) do
-                            if s.med then
-                                total += s.qty
-                                if s.qty > bestQty then best, bestQty = i, s.qty end
-                            end
-                        end
+                        local slots = HudSlots(); local total, best, bestQty = 0, nil, -1
+                        for i, s in pairs(slots) do if s.med then total += s.qty; if s.qty > bestQty then best, bestQty = i, s.qty end end end
                         if total > EX.flags.Keep and best and EX.keyMap[best] then
-                            pcall(function() if keypress then keypress(EX.keyMap[best]) end end)
-                            task.wait(0.05)
-                            pcall(function() if keyrelease then keyrelease(EX.keyMap[best]) end end)
-                            EX.lastMed = os.clock()
+                            pcall(function() if keypress then keypress(EX.keyMap[best]) end end); task.wait(0.05)
+                            pcall(function() if keyrelease then keyrelease(EX.keyMap[best]) end end); EX.lastMed = os.clock()
                         end
                     end
                 end)
@@ -1802,14 +1726,10 @@ do
                     local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
                     local drops = workspace:FindFirstChild("WarZWorldDrops")
                     if root and drops and firetouchinterest then
-                        local r = EX.flags.PickRange or 40
-                        local rp = root.Position
+                        local r, rp = EX.flags.PickRange or 40, root.Position
                         for _, d in ipairs(drops:GetChildren()) do
                             local pp = d:FindFirstChild("PickupPoint")
-                            if pp and pp:IsA("BasePart")
-                                and math.abs(pp.Position.X - rp.X) <= r
-                                and math.abs(pp.Position.Z - rp.Z) <= r
-                                and (pp.Position - rp).Magnitude <= r then
+                            if pp and pp:IsA("BasePart") and math.abs(pp.Position.X - rp.X) <= r and math.abs(pp.Position.Z - rp.Z) <= r and (pp.Position - rp).Magnitude <= r then
                                 firetouchinterest(root, pp, 0); firetouchinterest(root, pp, 1)
                             end
                         end
@@ -1821,125 +1741,9 @@ do
     end)
     App.ExtraConns[#App.ExtraConns + 1] = LocalPlayer.Idled:Connect(function() pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end)
 
-    local function CaptureFpsOrig()
-        local o = App.FpsOrig
-        if o.captured then return end
-        o.captured = true
-        o.lighting = {
-            GlobalShadows = Lighting.GlobalShadows,
-            FogEnd = Lighting.FogEnd,
-            EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
-            EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
-        }
-        local ter = workspace:FindFirstChildOfClass("Terrain")
-        if ter then
-            o.terrain = {
-                WaterWaveSize = ter.WaterWaveSize,
-                WaterWaveSpeed = ter.WaterWaveSpeed,
-                WaterReflectance = ter.WaterReflectance,
-                WaterTransparency = ter.WaterTransparency,
-            }
-            pcall(function() o.terrain.Decoration = ter.Decoration end)
-        end
-        for _, inst in ipairs(Lighting:GetChildren()) do
-            if inst:IsA("PostEffect") or inst:IsA("Atmosphere") then
-                o.effects[inst] = inst:IsA("Atmosphere") and { Density = inst.Density, Haze = inst.Haze } or { Enabled = inst.Enabled }
-            end
-        end
-    end
-    local function IsCharacterDescendant(inst)
-        local m = inst:FindFirstAncestorOfClass("Model")
-        return m ~= nil and m:FindFirstChildOfClass("Humanoid") ~= nil
-    end
-    local function ApplyBoostFPS(mode)
-        mode = tostring(mode or "Default")
-        CaptureFpsOrig()
-        local o = App.FpsOrig
-        local ter = workspace:FindFirstChildOfClass("Terrain")
-        if mode == "Default" then
-            pcall(function()
-                for k, v in pairs(o.lighting) do Lighting[k] = v end
-                if ter then for k, v in pairs(o.terrain) do pcall(function() ter[k] = v end) end end
-                for inst, props in pairs(o.effects) do
-                    if inst and inst.Parent then
-                        for k, v in pairs(props) do pcall(function() inst[k] = v end) end
-                    end
-                end
-                for part, props in pairs(o.parts) do
-                    if part and part.Parent then
-                        part.Material = props.Material
-                        part.CastShadow = props.CastShadow
-                        if props.RenderFidelity and part:IsA("MeshPart") then
-                            pcall(function() part.RenderFidelity = props.RenderFidelity end)
-                        end
-                    end
-                end
-                for obj, props in pairs(o.textures) do
-                    if obj and obj.Parent then
-                        for k, v in pairs(props) do pcall(function() obj[k] = v end) end
-                    end
-                end
-            end)
-            return
-        end
-        local isVeryLow = (mode == "VeryLow")
-        pcall(function()
-            Lighting.GlobalShadows = false
-            Lighting.EnvironmentDiffuseScale = 0
-            Lighting.EnvironmentSpecularScale = 0
-            if isVeryLow then Lighting.FogEnd = math.min(o.lighting.FogEnd or 1000, 900) end
-            if ter then
-                ter.WaterWaveSize = 0
-                ter.WaterWaveSpeed = 0
-                ter.WaterReflectance = 0
-                ter.WaterTransparency = 0
-                pcall(function() ter.Decoration = false end)
-            end
-            for inst, _ in pairs(o.effects) do
-                if inst and inst.Parent then
-                    if inst:IsA("Atmosphere") then
-                        if isVeryLow then inst.Density = 0; inst.Haze = 0 end
-                    else
-                        inst.Enabled = false
-                    end
-                end
-            end
-            for _, inst in ipairs(workspace:GetDescendants()) do
-                if not IsCharacterDescendant(inst) then
-                    if inst:IsA("BasePart") and not inst:IsA("Terrain") then
-                        if not o.parts[inst] then
-                            o.parts[inst] = {
-                                Material = inst.Material,
-                                CastShadow = inst.CastShadow,
-                                RenderFidelity = inst:IsA("MeshPart") and inst.RenderFidelity or nil,
-                            }
-                        end
-                        inst.Material = Enum.Material.SmoothPlastic
-                        inst.CastShadow = false
-                        if isVeryLow and inst:IsA("MeshPart") then
-                            pcall(function() inst.RenderFidelity = Enum.RenderFidelity.Performance end)
-                        end
-                    elseif isVeryLow then
-                        if inst:IsA("Decal") or inst:IsA("Texture") then
-                            if not o.textures[inst] then o.textures[inst] = { Transparency = inst.Transparency } end
-                            inst.Transparency = 1
-                        elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Smoke") or inst:IsA("Fire") then
-                            if not o.textures[inst] then o.textures[inst] = { Enabled = inst.Enabled } end
-                            inst.Enabled = false
-                        end
-                    elseif o.textures[inst] then
-                        for k, v in pairs(o.textures[inst]) do pcall(function() inst[k] = v end) end
-                    end
-                end
-            end
-        end)
-    end
-    App.RestoreBoostFPS = function() ApplyBoostFPS("Default") end
-
     Section(P, "ปั้มยา Auto"); Toggle(P, { key = "AutoMed", title = "ปั้มยาออโต้", desc = "ใช้ยาเมื่อ HP ต่ำ", callback = function(v) EX.flags.AutoMed = v end }); Slider(P, { key = "MedKeep", title = "เหลือยาไว้", desc = "ชิ้น", min = 0, max = 20, step = 1, callback = function(v) EX.flags.Keep = v end }); Slider(P, { key = "HealAt", title = "ใช้ยาเมื่อ HP <=", desc = "เกณฑ์เลือด", min = 10, max = 95, step = 1, callback = function(v) EX.flags.HealAt = v end }); Slider(P, { key = "MedDelay", title = "หน่วงใช้ยา", desc = "วินาที", min = 1, max = 10, step = 0.1, suffix = " s", callback = function(v) EX.flags.MedDelay = v end }); InfoLabel(P, "คูลดาวน์ยาของเกม = 4 วิ + grace 0.5")
     Section(P, "ลดดีด / ลดกระจาย"); Toggle(P, { key = "Recoil", title = "ลดดีด", desc = "ชดเชยแรงดีด", badge = "risk", callback = function(v) EX.flags.Recoil = v end }); Slider(P, { key = "RecoilStrength", title = "แรงชดเชยดีด %", desc = "0 - 100%", min = 0, max = 100, step = 5, suffix = "%", callback = function(v) EX.flags.RecoilStrength = v end }); Toggle(P, { key = "Spread", title = "ลดกระจาย", desc = "ลด spread ใน payload", badge = "risk", callback = function(v) EX.flags.Spread = v end }); Slider(P, { key = "SpreadStrength", title = "ลดกระจาย %", desc = "0 - 100%", min = 0, max = 100, step = 5, suffix = "%", callback = function(v) EX.flags.SpreadStrength = v end })
     Section(P, "ดูดของไว"); Toggle(P, { key = "FastPick", title = "ดูดของไว", desc = "ดึงของในระยะ", badge = "risk", callback = function(v) EX.flags.FastPick = v; if v then EnsurePickupModules() end end }); Slider(P, { key = "PickRange", title = "ระยะดูด", desc = "studs", min = 5, max = 200, step = 5, suffix = " s", callback = function(v) EX.flags.PickRange = v end }); Slider(P, { key = "PickSpeed", title = "ความเร็ว", desc = "วิ/รอบ", min = 0.05, max = 1, step = 0.01, suffix = " s", callback = function(v) EX.flags.PickSpeed = v end })
-    Section(P, "ปรับภาพเพิ่ม FPS (BoostFPS)"); Dropdown(P, { key = "BoostFPS", title = "ระดับกราฟิก (BoostFPS)", desc = "VeryLow / Low / Default (ค่าเริ่มต้น)", options = { "Default", "Low", "VeryLow" }, callback = function(opt) ApplyBoostFPS(opt) end })
 end
 
 do
@@ -1962,9 +1766,12 @@ do
     local P = MakePage("Settings", "ตั้งค่า", "กด End เพื่อซ่อนจอฉุกเฉิน")
     Section(P, "ระบบ")
     Keybind(P, { key = "ToggleKey", default = "Insert", title = "ปุ่มเปิด/ปิดเมนู", desc = "Esc ยกเลิก • End ซ่อนทั้งหมด" })
-    Toggle(P, { key = "SoundEnabled", title = "เสียงสวิตช์", desc = "เปิด/ปิดเสียง" })
-    Toggle(P, { key = "StatsVisible", title = "แสดง FPS / MS", desc = "ลากย้ายได้", callback = function(v) App.StatsGui.Enabled = (not Guard.PanicActive) and v end, check = function() return App.StatsGui ~= nil and App.StatsGui.Enabled == true end })
+    Toggle(P, { key = "StatsVisible", title = "แสดง FPS / MS", desc = "ลากย้ายได้", callback = function(v) if App.StatsGui then App.StatsGui.Enabled = (not Guard.PanicActive) and v end end, check = function() return App.StatsGui ~= nil and App.StatsGui.Enabled == true end })
     Slider(P, { key = "UIScalePercent", title = "ขนาดหน้าต่าง", desc = "60 - 120%", min = 60, max = 120, step = 5, suffix = "%", callback = function() ApplyScale(true) end })
+    Section(P, "ปรับภาพเพิ่มFPS")
+    Dropdown(P, { key = "BoostFPS", title = "ระดับกราฟิก (BoostFPS)", desc = "VeryLow / Low / Default", options = { "Default (ค่าเริ่มต้น)", "Low", "VeryLow" }, callback = function(opt) ApplyBoostFPS(opt) end })
+    local capDesc = SetFpsCapFn and "999 = ไม่จำกัด (รองรับ setfpscap)" or "999 = ไม่จำกัด (ตัวรันไม่รองรับ setfpscap)"
+    Dropdown(P, { key = "FPSCap", title = "เพดาน FPS", desc = capDesc, options = { 60, 120, 144, 240, 360, 999 }, callback = function(opt) ApplyFPSCap(opt) end })
     Section(P, "Config & ความปลอดภัย")
     local cfgCard = Panel(P, UDim2.new(1, 0, 0, 62))
     local ct = Text(cfgCard, "บันทึกอัตโนมัติ", 13, FNT.M, "Text"); ct.Position = UDim2.fromOffset(16, 11); ct.Size = UDim2.new(1, -140, 0, 20)
@@ -1979,21 +1786,28 @@ do
         for k, v in pairs(Defaults) do Config[k] = v end; App.MobileLocked = false; App.Collapsed = {}
         for _, secs in pairs(App.SectionsByPage) do for _, sec in ipairs(secs) do sec.collapsed = false; sec.refresh(true) end end
         for _, fn in ipairs(App.Refreshers) do pcall(fn) end
-        lastFovRadius = Config.AimFOV; App.FovCircle.Size = UDim2.fromOffset(Config.AimFOV * 2, Config.AimFOV * 2); App.FovStroke.Color = HexToColor3(Config.FOVColor, Theme.Accent)
-        RebuildCrosshair(); App.MobileBtn.Position = UDim2.fromScale(Config.MobileBtnX, Config.MobileBtnY); RefreshMobileBtnVisual()
-        Tween(App.Main, 0.25, { Position = UDim2.fromScale(Config.WindowX, Config.WindowY) }, Enum.EasingStyle.Quint); ApplyScale(true)
+        lastFovRadius = Config.AimFOV
+        if App.FovCircle then App.FovCircle.Size = UDim2.fromOffset(Config.AimFOV * 2, Config.AimFOV * 2) end
+        if App.FovStroke then App.FovStroke.Color = HexToColor3(Config.FOVColor, Theme.Accent) end
+        RebuildCrosshair()
+        if App.MobileBtn then App.MobileBtn.Position = UDim2.fromScale(Config.MobileBtnX, Config.MobileBtnY) end
+        RefreshMobileBtnVisual()
+        if App.Main then Tween(App.Main, 0.25, { Position = UDim2.fromScale(Config.WindowX, Config.WindowY) }, Enum.EasingStyle.Quint) end
+        ApplyScale(true)
         if App.FloatApplyPosition then App.FloatApplyPosition() end
-        App.StatsBox.Position = UDim2.fromScale(Config.StatsX, Config.StatsY); App.StatsGui.Enabled = (not Guard.PanicActive) and Config.StatsVisible
+        if App.StatsBox then App.StatsBox.Position = UDim2.fromScale(Config.StatsX, Config.StatsY) end
+        if App.StatsGui then App.StatsGui.Enabled = (not Guard.PanicActive) and Config.StatsVisible end
+        ApplyFPSCap(Config.FPSCap)
         SelectTab(Config.LastTab); SaveConfig(true); Toast("รีเซ็ตการตั้งค่าแล้ว")
     end)
     local destroyRow = Panel(P, UDim2.new(1, 0, 0, 54), "TextButton"); HoverRow(destroyRow)
     local ds = destroyRow:FindFirstChildOfClass("UIStroke"); if ds then ds.Color = RGB(235,75,90); ds.Transparency = 0.55 end
-    local dt = Text(destroyRow, "ทำลายสคริปต์ทั้งหมด (Unload Script)", 13, FNT.B, RGB(245,95,110)); dt.Position = UDim2.fromOffset(18, 9); dt.Size = UDim2.new(1, -110, 0, 18)
+    local dt = Text(destroyRow, "ทำลายสคริปต์ทั้งหมด", 13, FNT.B, RGB(245,95,110)); dt.Position = UDim2.fromOffset(18, 9); dt.Size = UDim2.new(1, -110, 0, 18)
     local dd = Text(destroyRow, "หยุดการทำงานทั้งหมดทันที", 11, FNT.R, "Muted"); dd.Position = UDim2.fromOffset(18, 28); dd.Size = UDim2.new(1, -110, 0, 16)
     local db = New("TextLabel", { Size = UDim2.fromOffset(74, 24), Position = UDim2.new(1, -90, 0.5, -12), BackgroundColor3 = RGB(235,75,90), BackgroundTransparency = 0.85, Text = "DESTROY", TextColor3 = RGB(255,115,125), Font = FNT.B, TextSize = 10, BorderSizePixel = 0 }, destroyRow); Corner(db, 7); Stroke(db, RGB(235,75,90), 1, 0.45)
     local destroyArmed = false
     destroyRow.MouseButton1Click:Connect(function()
-        if not destroyArmed then destroyArmed = true; PlayToggleSound(false); dt.Text = "กดอีกครั้งเพื่อยืนยันการทำลายสคริปต์!"; db.Text = "CONFIRM"; db.BackgroundTransparency = 0.2; db.TextColor3 = Color3.new(1,1,1); task.delay(3, function() if destroyArmed and destroyRow.Parent then destroyArmed = false; dt.Text = "ทำลายสคริปต์ทั้งหมด (Unload Script)"; db.Text = "DESTROY"; db.BackgroundTransparency = 0.85; db.TextColor3 = RGB(255,115,125) end end); return end
+        if not destroyArmed then destroyArmed = true; dt.Text = "กดอีกครั้งเพื่อยืนยันการทำลายสคริปต์!"; db.Text = "CONFIRM"; db.BackgroundTransparency = 0.2; db.TextColor3 = Color3.new(1,1,1); task.delay(3, function() if destroyArmed and destroyRow.Parent then destroyArmed = false; dt.Text = "ทำลายสคริปต์ทั้งหมด"; db.Text = "DESTROY"; db.BackgroundTransparency = 0.85; db.TextColor3 = RGB(255,115,125) end end); return end
         UnloadScript()
     end)
 end
@@ -2004,10 +1818,10 @@ CatGroup("ระบบ"); Category("ตั้งค่า", "Settings", "ring")
 do
     App.ToggleGui = New("ScreenGui", { Name = "ZYROX_SHOP_Floating", ResetOnSpawn = false, DisplayOrder = 999999, IgnoreGuiInset = true }, GetHiddenGuiParent())
     App.Float = New("Frame", { Size = UDim2.fromOffset(50, 50), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(Config.FloatX, Config.FloatY), BackgroundTransparency = 1, Active = true }, App.ToggleGui)
-    local ZS = New("ImageButton", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Bg, Image = LOGO_ASSET_ID, ScaleType = Enum.ScaleType.Crop, BorderSizePixel = 0, AutoButtonColor = false, Active = true }, App.Float); Corner(ZS, 14)
+    local ZS = New("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Bg, Text = "Z", Font = FNT.B, TextSize = 24, TextColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, AutoButtonColor = false, Active = true }, App.Float); Corner(ZS, 14); GoldGrad(ZS, 35)
     New("UIGradient", { Rotation = 45, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Theme.Accent), ColorSequenceKeypoint.new(0.5, Theme.Accent2), ColorSequenceKeypoint.new(1, Theme.AccentDeep) }) }, Stroke(ZS, Color3.new(1,1,1), 2, 0.05))
     App.FloatApplyPosition = function() App.Float.Position = UDim2.fromScale(Config.FloatX, Config.FloatY) end
-    MakeDraggable(ZS, App.Float, "FloatX", "FloatY", function() if not Guard.PanicActive then SetWindow(not Config.WindowVisible) end end)
+    MakeDraggable(ZS, App.Float, "FloatX", "FloatY", function() if not Guard.PanicActive then SetWindow(not Config.WindowVisible) end end, { threshold = 10 })
 end
 
 local function SetPanicHide(active)
@@ -2016,7 +1830,9 @@ local function SetPanicHide(active)
         App.CurrentTarget = nil; App.LockedTarget = nil; ReleaseAutoFire(0, 0)
         for _, g in ipairs({ App.Screen, App.ToggleGui, App.StatsGui, App.EspGui, App.FovGui, App.CrosshairGui, App.MobileGui }) do if g then pcall(function() g.Enabled = false end) end end
     else
-        if App.Screen then App.Screen.Enabled = true end; if App.ToggleGui then App.ToggleGui.Enabled = true end; if App.EspGui then App.EspGui.Enabled = true end
+        if App.Screen then App.Screen.Enabled = true end
+        if App.ToggleGui then App.ToggleGui.Enabled = true end
+        if App.EspGui then App.EspGui.Enabled = (Config.ESPPlayers or Config.ESPZombies or Config.ESPItems) == true end
         if App.StatsGui then App.StatsGui.Enabled = Config.StatsVisible == true end
         RebuildCrosshair(); RefreshMobileBtnVisual(); Toast("คืนค่าหน้าจอและฟังก์ชันแล้ว")
     end
@@ -2030,10 +1846,10 @@ Track(UIS.InputBegan:Connect(function(input, gp)
 end))
 
 SelectTab("Home")
-App.StatsGui.Enabled = Config.StatsVisible
+if App.StatsGui then App.StatsGui.Enabled = Config.StatsVisible end
 App.Metrics.ping = GetPing()
 RefreshStats()
 RefreshHome()
+ApplyFPSCap(Config.FPSCap)
 if Config.WindowVisible then PlayOpen() else App.Main.Visible = false end
 if not LoadedFromFile then SaveConfig(true) end
-print("[ZYROX SHOP] Loaded (register-safe & type-safe)" .. (LoadedFromFile and " (Config loaded)" or " (new Config)"))
