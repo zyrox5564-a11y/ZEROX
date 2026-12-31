@@ -1,0 +1,11 @@
+{
+  "disabled": false,
+  "discord": "https://discord.gg/zyroxshop",
+  "keys": {
+    "ZYROX-TEST-FREE": {
+      "note": "คีย์ทดสอบ",
+      "userId": 0,
+      "expires": "2027-12-31"
+    }
+  }
+}
