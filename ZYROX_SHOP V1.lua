@@ -379,6 +379,7 @@ local function UnloadScript()
     end
     table.clear(App.HookedRemotes)
     Env.ZYROX_HOOKED_NAMECALL = false; Env.ZYROX_PVP_RAY_HOOKED = false; Env.ZYROX_UNLOADED = true
+    Env.ZYROX_MAIN_LOADED = false
     for _, g in ipairs({ App.Screen, App.ToggleGui, App.StatsGui, App.EspGui, App.FovGui, App.CrosshairGui, App.MobileGui }) do
         pcall(function() if g then g:Destroy() end end)
     end
