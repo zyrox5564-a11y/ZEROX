@@ -1,11 +1,10 @@
 --!nocheck
--- ZYROX SHOP UI (Mobile Input Guard + SafeFn Fix + Full Anti-Ban + SafeMode + C-Stack Guard + MinimizeBtn [-])
+-- ZYROX SHOP UI (Full Clean Rewrite + Mobile Touch/Drag Fixed + Mobile Input Guard + Full Anti-Ban + SafeMode)
 local Players, UIS, TweenService, HttpService = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("TweenService"), game:GetService("HttpService")
 local MarketplaceService, RunService, StatsService = game:GetService("MarketplaceService"), game:GetService("RunService"), game:GetService("Stats")
 local ReplicatedStorage, Lighting, VirtualUser, VIM = game:GetService("ReplicatedStorage"), game:GetService("Lighting"), game:GetService("VirtualUser"), game:GetService("VirtualInputManager")
 local GuiService, ScriptContext = game:GetService("GuiService"), game:GetService("ScriptContext")
 
--- สวิตช์แยกชั้นกัน C stack overflow (เก็บกันแบนครบ ปรับเป็น false ทีละชั้นเพื่อเช็กตัวรันได้ทันที)
 local SafeMode = {
 	KickHook = true,
 	NamecallHook = true,
@@ -31,27 +30,16 @@ end
 local TEMP_FILES = { GenSessionId("tex_") .. ".dat", GenSessionId("cache_") .. ".tmp" }
 
 local DeviceInfo = (function()
-	local touch, keyboard, mouse, console = false, false, false, false
-	pcall(function()
-		touch = UIS.TouchEnabled == true
-		keyboard = UIS.KeyboardEnabled == true
-		mouse = UIS.MouseEnabled == true
-	end)
+	local touch, console = false, false
+	pcall(function() touch = UIS.TouchEnabled == true end)
 	pcall(function() console = GuiService:IsTenFootInterface() == true end)
-	-- ให้ความสำคัญกับ TouchEnabled บนมือถือ แม้ตัวรันหรือเกมจะรายงาน mouse/keyboard เป็น true
 	local isMobile = touch and (not console)
-	local label = isMobile and "Mobile" or (console and "Console" or "PC")
-	return {
-		IsMobile = isMobile,
-		HasKeyboard = (not isMobile) and keyboard,
-		HasMouse = (not isMobile) and mouse,
-		Label = label,
-	}
+	return { IsMobile = isMobile, Label = isMobile and "Mobile" or (console and "Console" or "PC") }
 end)()
 
 local Config: { [string]: any } = {
-	AntiKick = true, AntiDetect = true, AntiAFK = true, Streamproof = true,
-	SilentAim = false, PVPSilentAim = false, BodyToHead = false, BodyToHeadPlayersOnly = false, BodyToHeadPart = "Head",
+	AntiKick = true, AntiDetect = true, AntiAFK = true, Streamproof = true, CatalogPatch = false,
+	SilentAim = false, PVPSilentAim = false, AutoFire = false, BodyToHead = false, BodyToHeadPlayersOnly = false, BodyToHeadPart = "Head",
 	PVPTeamCheck = false, PVPHeadChance = 100, PVPFOV = 160, PVPMaxDist = 900,
 	FarmZombieSilent = false, FarmBossSilent = false, FarmFOV = 160, FarmMaxDist = 800,
 	ESPZombies = false, ZombieDist = 600, ZombieColor = "46E088", BossColor = "FF5A5A",
@@ -60,13 +48,15 @@ local Config: { [string]: any } = {
 	PlayerDist = 800, PlayerColor = "FF5A5A", HighlightColor = "FF5A5A", WallCheckColor = true, WallHighlightColor = "B464FF",
 	Aimbot = false, AimMode = "Camera", AlwaysAim = false, AimKey = "MouseButton2", AimSmooth = 0.2,
 	AimMaxDist = 1000, AimFOV = 90, ShowFOV = true, VisibleOnly = false, AimPart = "Head", AimOffsetX = 0, AimOffsetY = 0,
-	MobileAimbot = false, MobileADSLock = false, MobileBtnMode = "กดค้าง (Hold)",
+	MobileAimbot = false, MobileADSLock = false, MobileLockBtn = false, MobileBtnMode = "กดค้าง (Hold)", MobileBtnSize = 68, MobileBtnX = 0.84, MobileBtnY = 0.52,
 	CrosshairEnabled = false, CrosshairColor = "46E088", CrosshairSize = 12, CrosshairStyle = "กากบาท + จุด (Cross + Dot)",
 	MoveBoost = false, MoveSpeed = 22, JumpBoost = false, JumpPowerVal = 62, FastReload = false, ReloadSpeed = 1.25,
-	FPSCap = 240, ActiveProfile = "Default", WindowX = 0.5, WindowY = 0.5,
+	BoostFPS = "Default", FPSCap = 240, ActiveProfile = "Default", LastTab = "Home", WindowVisible = true, Maximized = false, CollapsedSections = "",
+	StatsVisible = true, UIScalePercent = 100, ToggleKey = "Insert", FOVColor = "E4BA4C", ESPItems = true, ItemDist = 300, ItemColor = "FFD250",
+	WindowX = 0.5, WindowY = 0.52, FloatX = 0.04, FloatY = 0.25, StatsX = 0.5, StatsY = 0.045,
 }
-local LoadedFromFile, SaveHooks, SaveToken = false, {}, 0
-local Defaults, ClampRanges, SaveConfig, SetConfig, EnforceDeviceRules, SwitchProfile
+local LoadedFromFile, SaveHooks, SaveToken, isResettingConfig = false, {}, 0, false
+local Defaults, ClampRanges, SaveConfig, SetConfig, EnforceDeviceRules, SwitchProfile, SyncExtraFlags
 local Guard = { Enabled = true, PanicActive = false, MaxSilentAngleDeg = 45, PanicKey = Enum.KeyCode.End }
 local RGB = Color3.fromRGB
 local Theme = { Bg=RGB(6,6,9), Surface=RGB(12,12,17), Surface2=RGB(18,18,25), Stroke=RGB(38,36,46), Text=RGB(248,247,244), Sub=RGB(175,172,166), Muted=RGB(106,104,100), Accent=RGB(228,186,76), Accent2=RGB(255,232,154), AccentDeep=RGB(148,112,32), OnAccent=RGB(12,11,8), Button=RGB(24,24,32) }
@@ -83,16 +73,13 @@ local function SafeDefer(fn, v) if type(fn) == "function" then task.defer(functi
 local Env = (getgenv and getgenv()) or _G
 local unloadingLock = false
 local prevSlotFn = Env[SESSION_SLOT]
-if type(prevSlotFn) == "function" then
-	Env[SESSION_SLOT] = nil
-	pcall(prevSlotFn)
-end
+if type(prevSlotFn) == "function" then Env[SESSION_SLOT] = nil; pcall(prevSlotFn) end
 
 local App = {
 	Destroyed=false, Screen=nil, ToggleGui=nil, StatsGui=nil, EspGui=nil, FovGui=nil, CrosshairGui=nil, MobileGui=nil,
 	Main=nil, Deco=nil, Body=nil, Rail=nil, MainScale=nil, TopClockLabel=nil, FovCircle=nil, FovStroke=nil,
 	MobileBtn=nil, MobileStroke=nil, MobileIcon=nil, MobileText=nil, FpsLabel=nil, MsLabel=nil, StatsBox=nil,
-	BrandSub=nil, Float=nil, CatList=nil, oldNamecall=nil, SilentHookSuccess=false, firing=false,
+	BrandSub=nil, Float=nil, CatList=nil, oldNamecall=nil, SilentHookSuccess=false, firing=false, isDraggingMain=false,
 	CurrentTarget=nil, LockedTarget=nil, CurrentFarmTarget=nil, MobileLocked=false, BindingKey=false, Opening=false,
 	AnimToken=0, ActiveToast=nil, CurrentTab=nil, FloatApplyPosition=nil, RestoreBoostFPS=nil,
 	Conns={}, ExtraConns={}, Refreshers={}, StatusCheckers={}, Pages={}, TabList={}, SectionsByPage={}, Collapsed={},
@@ -115,12 +102,55 @@ local function SafeKeyPress(keyCode, isDown)
 	end)
 end
 
--- 1. Anti-Kick (hook ครั้งเดียวใน Env + depth guard)
-local kickState = Env.__ZYROX_KICK_HOOK_STATE
-if type(kickState) ~= "table" then
-	kickState = { orig = nil, depth = 0, hooked = false }
-	Env.__ZYROX_KICK_HOOK_STATE = kickState
+local function IsPointerInput(i)
+	return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1
 end
+local function IsMoveInput(i)
+	return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement
+end
+
+local function BindCleanTap(button, callback)
+	local cooldown, lastFireClock = 0.16, 0
+	button.Active = true
+	if button:IsA("GuiButton") then
+		button.Selectable = true
+	end
+
+	local function fire()
+		local now = os.clock()
+		if (now - lastFireClock) < cooldown then return end
+		lastFireClock = now
+		task.spawn(function() pcall(callback) end)
+	end
+
+	button.Activated:Connect(fire)
+	button.MouseButton1Click:Connect(fire)
+
+	if DeviceInfo.IsMobile then
+		local touchId, touchStartPos, touchStartClock = nil, Vector2.zero, 0
+		button.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch and touchId == nil then
+				touchId = input
+				touchStartPos = Vector2.new(input.Position.X, input.Position.Y)
+				touchStartClock = os.clock()
+			end
+		end)
+		button.InputEnded:Connect(function(input)
+			if input == touchId then
+				touchId = nil
+				local moved = (Vector2.new(input.Position.X, input.Position.Y) - touchStartPos).Magnitude
+				local held = os.clock() - touchStartClock
+				if input.UserInputState == Enum.UserInputState.End and moved <= 48 and held <= 1.2 then
+					task.defer(fire)
+				end
+			end
+		end)
+	end
+end
+
+-- Anti-Kick
+local kickState = Env.__ZYROX_KICK_HOOK_STATE
+if type(kickState) ~= "table" then kickState = { orig = nil, depth = 0, hooked = false }; Env.__ZYROX_KICK_HOOK_STATE = kickState end
 if SafeMode.KickHook then
 	pcall(function()
 		if not kickState.hooked and type(hookfunction) == "function" and type(LocalPlayer.Kick) == "function" then
@@ -137,8 +167,8 @@ if SafeMode.KickHook then
 	end)
 end
 
--- 2. Streamproof (สลับพาเรนต์สดแบบกันลูปซ้อน)
-local lastStreamRoot, streamDepth, streamQueued = nil, 0, false
+-- Streamproof
+local streamDepth, streamQueued = 0, false
 local function GetGuiRoot(streamproof)
 	if streamproof and SafeMode.StreamproofParent and type(gethui) == "function" then
 		local ok, g = pcall(gethui)
@@ -156,8 +186,7 @@ local function ApplyStreamproof(enabled)
 		streamDepth += 1
 		pcall(function()
 			local root = GetGuiRoot(enabled == true)
-			if not root or lastStreamRoot == root then return end
-			lastStreamRoot = root
+			if not root then return end
 			for _, g in ipairs({App.Screen, App.ToggleGui, App.StatsGui, App.EspGui, App.FovGui, App.CrosshairGui, App.MobileGui}) do
 				if g and g.Parent and g.Parent ~= root then g.Parent = root end
 			end
@@ -166,15 +195,11 @@ local function ApplyStreamproof(enabled)
 	end)
 end
 
--- 3. Error Log Guard
 local function ApplyErrorLogGuard()
 	if not Config.AntiDetect or type(getconnections) ~= "function" then return end
-	pcall(function()
-		for _, conn in ipairs(getconnections(ScriptContext.Error)) do pcall(function() conn:Disable() end) end
-	end)
+	pcall(function() for _, conn in ipairs(getconnections(ScriptContext.Error)) do pcall(function() conn:Disable() end) end end)
 end
 
--- 4. ล้างไฟล์แคชชั่วคราวตอน Unload
 local function CleanupTempFiles()
 	if type(isfile) ~= "function" or type(delfile) ~= "function" then return end
 	for _, path in ipairs(TEMP_FILES) do pcall(function() if isfile(path) then delfile(path) end end) end
@@ -316,7 +341,7 @@ local function Stroke(p, c, t, tr) return New("UIStroke", {Color=c,Thickness=t o
 local function Pad(p,l,r,t,b) return New("UIPadding", {PaddingLeft=UDim.new(0,l or 0),PaddingRight=UDim.new(0,r or 0),PaddingTop=UDim.new(0,t or 0),PaddingBottom=UDim.new(0,b or 0)}, p) end
 local function List(p, pad) return New("UIListLayout", {Padding=UDim.new(0,pad or 0),SortOrder=Enum.SortOrder.LayoutOrder}, p) end
 local function Text(p, txt, sz, fnt, col, al)
-	local l = New("TextLabel", {BackgroundTransparency=1,BorderSizePixel=0,Text=txt or "",TextSize=sz or 13,Font=fnt or FNT.R,TextXAlignment=al or Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center,TextTruncate=Enum.TextTruncate.AtEnd}, p)
+	local l = New("TextLabel", {BackgroundTransparency=1,BorderSizePixel=0,Text=txt or "",TextSize=sz or 13,Font=fnt or FNT.R,TextXAlignment=al or Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center,TextTruncate=Enum.TextTruncate.AtEnd,Active=false}, p)
 	if type(col)=="string" then l.TextColor3=Theme[col] elseif col then l.TextColor3=col end; return l
 end
 local function Tween(o,t,pr,st,dir) local tw = TweenService:Create(o, TweenInfo.new(t, st or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), pr); tw:Play(); return tw end
@@ -326,13 +351,14 @@ local function AddHudBrackets(p,sz,col,tr)
 	sz,col,tr = sz or 8, col or Theme.Accent, tr or 0.45
 	for _, v in ipairs({{0,0},{1,0},{0,1},{1,1}}) do
 		local ap,pos = Vector2.new(v[1],v[2]), UDim2.new(v[1],0,v[2],0)
-		New("Frame",{Size=UDim2.fromOffset(sz,1),AnchorPoint=ap,Position=pos,BackgroundColor3=col,BackgroundTransparency=tr,BorderSizePixel=0,ZIndex=6},p)
-		New("Frame",{Size=UDim2.fromOffset(1,sz),AnchorPoint=ap,Position=pos,BackgroundColor3=col,BackgroundTransparency=tr,BorderSizePixel=0,ZIndex=6},p)
+		New("Frame",{Size=UDim2.fromOffset(sz,1),AnchorPoint=ap,Position=pos,BackgroundColor3=col,BackgroundTransparency=tr,BorderSizePixel=0,Active=false,ZIndex=6},p)
+		New("Frame",{Size=UDim2.fromOffset(1,sz),AnchorPoint=ap,Position=pos,BackgroundColor3=col,BackgroundTransparency=tr,BorderSizePixel=0,Active=false,ZIndex=6},p)
 	end
 end
 local function Panel(p,sz,cls)
 	local f = New(cls or "Frame", {BorderSizePixel=0,LayoutOrder=Next(p)}, p)
-	if cls=="TextButton" then f.Text,f.AutoButtonColor="",false end; if sz then f.Size=sz end
+	if cls=="TextButton" then f.Text,f.AutoButtonColor,f.Active="",false,true else f.Active=false end
+	if sz then f.Size=sz end
 	f.BackgroundColor3,f.BackgroundTransparency = Theme.Surface, 0.04; Corner(f,12); Stroke(f,Theme.Stroke,1,0.3); return f
 end
 local function HoverRow(b)
@@ -340,15 +366,13 @@ local function HoverRow(b)
 	b.MouseEnter:Connect(function() b.BackgroundColor3=Theme.Surface2; if s then s.Color,s.Transparency=Theme.Accent,0.55 end end)
 	b.MouseLeave:Connect(function() b.BackgroundColor3=Theme.Surface; if s then s.Color,s.Transparency=Theme.Stroke,0.3 end end)
 end
-local function Tint(p) local t=New("Frame",{Size=UDim2.fromScale(1,1),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1)},p); Corner(t,12); GoldGrad(t,25).Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0.9),NumberSequenceKeypoint.new(1,1)}); return t end
-local function IsPointer(i) return i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch end
-local function IsMove(i) return i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch end
+local function Tint(p) local t=New("Frame",{Size=UDim2.fromScale(1,1),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),Active=false},p); Corner(t,12); GoldGrad(t,25).Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0.9),NumberSequenceKeypoint.new(1,1)}); return t end
 local function MakeGui(name, order, enabled) return New("ScreenGui",{Name=name,ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=order,Enabled=enabled~=false},GetGuiRoot(false)) end
 
 local function Icon(parent, kind, x, y)
-	local z, box, parts = (parent.ZIndex or 1) + 1, New("Frame",{Size=UDim2.fromOffset(18,18),Position=UDim2.fromOffset(x,y),BackgroundTransparency=1,ZIndex=(parent.ZIndex or 1)+1},parent), {}
-	local function rect(px,py,w,h,r,rot) local f=New("Frame",{Size=UDim2.fromOffset(w,h),Position=UDim2.fromOffset(px,py),BorderSizePixel=0,Rotation=rot or 0,ZIndex=z+1},box); Corner(f,r or 1); parts[#parts+1]={f=f} end
-	local function ring(px,py,sz,rad) local r=New("Frame",{Size=UDim2.fromOffset(sz,sz),Position=UDim2.fromOffset(px,py),BackgroundTransparency=1,BorderSizePixel=0,ZIndex=z+1},box); Corner(r,rad); parts[#parts+1]={stroke=Stroke(r,Color3.new(1,1,1),1.8,0)} end
+	local z, box, parts = (parent.ZIndex or 1) + 1, New("Frame",{Size=UDim2.fromOffset(18,18),Position=UDim2.fromOffset(x,y),BackgroundTransparency=1,Active=false,ZIndex=(parent.ZIndex or 1)+1},parent), {}
+	local function rect(px,py,w,h,r,rot) local f=New("Frame",{Size=UDim2.fromOffset(w,h),Position=UDim2.fromOffset(px,py),BorderSizePixel=0,Rotation=rot or 0,Active=false,ZIndex=z+1},box); Corner(f,r or 1); parts[#parts+1]={f=f} end
+	local function ring(px,py,sz,rad) local r=New("Frame",{Size=UDim2.fromOffset(sz,sz),Position=UDim2.fromOffset(px,py),BackgroundTransparency=1,BorderSizePixel=0,Active=false,ZIndex=z+1},box); Corner(r,rad); parts[#parts+1]={stroke=Stroke(r,Color3.new(1,1,1),1.8,0)} end
 	if kind=="grid" then rect(1,1,7,7,2); rect(10,1,7,7,2); rect(1,10,7,7,2); rect(10,10,7,7,2)
 	elseif kind=="target" then ring(2,2,14,7); rect(8,0,2,5,1); rect(8,13,2,5,1); rect(0,8,5,2,1); rect(13,8,5,2,1)
 	elseif kind=="plusbox" then ring(2,2,14,4); rect(8,5,2,8,1); rect(5,8,8,2,1)
@@ -372,7 +396,7 @@ local function UnloadScript()
 	if App.firing then local cam=workspace.CurrentCamera; ReleaseAutoFire(cam and cam.ViewportSize.X*0.5 or 0, cam and cam.ViewportSize.Y*0.5 or 0) end
 	for _, c in ipairs(App.Conns) do pcall(function() c:Disconnect() end) end; table.clear(App.Conns)
 	for _, c in ipairs(App.ExtraConns) do pcall(function() c:Disconnect() end) end; table.clear(App.ExtraConns)
-	App.CurrentFarmTarget = nil
+	App.CurrentFarmTarget, App.CurrentTarget, App.LockedTarget = nil, nil, nil
 	for _, e in pairs(App.zombieEntries) do pcall(function() if e.bb then e.bb:Destroy() end end) end; table.clear(App.zombieEntries)
 	if BallisticsMod then pcall(function() if origSpread then BallisticsMod.spread=origSpread end; if origRotate then BallisticsMod.rotateSpread=origRotate end; if origGetSpread then BallisticsMod.getSpread=origGetSpread end end) end
 	pcall(SetCatalogPatch, false)
@@ -419,11 +443,11 @@ local function RebuildCrosshair()
 end
 do
 	App.CrosshairGui = MakeGui(GenSessionId("PlayerList_"),45,false)
-	local h = New("Frame",{Size=UDim2.fromOffset(100,100),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),BackgroundTransparency=1},App.CrosshairGui)
-	CrosshairRefs.T=New("Frame",{AnchorPoint=Vector2.new(0.5,1),BorderSizePixel=0},h); CrosshairRefs.B=New("Frame",{AnchorPoint=Vector2.new(0.5,0),BorderSizePixel=0},h)
-	CrosshairRefs.L=New("Frame",{AnchorPoint=Vector2.new(1,0.5),BorderSizePixel=0},h); CrosshairRefs.R=New("Frame",{AnchorPoint=Vector2.new(0,0.5),BorderSizePixel=0},h)
-	CrosshairRefs.D=New("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),BorderSizePixel=0},h); Corner(CrosshairRefs.D,999)
-	CrosshairRefs.Ring=New("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),BackgroundTransparency=1,BorderSizePixel=0},h); Corner(CrosshairRefs.Ring,999)
+	local h = New("Frame",{Size=UDim2.fromOffset(100,100),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),BackgroundTransparency=1,Active=false},App.CrosshairGui)
+	CrosshairRefs.T=New("Frame",{AnchorPoint=Vector2.new(0.5,1),BorderSizePixel=0,Active=false},h); CrosshairRefs.B=New("Frame",{AnchorPoint=Vector2.new(0.5,0),BorderSizePixel=0,Active=false},h)
+	CrosshairRefs.L=New("Frame",{AnchorPoint=Vector2.new(1,0.5),BorderSizePixel=0,Active=false},h); CrosshairRefs.R=New("Frame",{AnchorPoint=Vector2.new(0,0.5),BorderSizePixel=0,Active=false},h)
+	CrosshairRefs.D=New("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),BorderSizePixel=0,Active=false},h); Corner(CrosshairRefs.D,999)
+	CrosshairRefs.Ring=New("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),BackgroundTransparency=1,BorderSizePixel=0,Active=false},h); Corner(CrosshairRefs.Ring,999)
 	CrosshairRefs.RingStroke=Stroke(CrosshairRefs.Ring,Color3.new(1,1,1),2,0)
 	for _, a in ipairs({CrosshairRefs.T,CrosshairRefs.B,CrosshairRefs.L,CrosshairRefs.R,CrosshairRefs.D}) do Stroke(a,Color3.new(0,0,0),1,0.35) end
 end
@@ -522,61 +546,54 @@ local function PVP_ResolveSilentTarget(fb)
 	end; return fb
 end
 
--- __namecall hook แบบกัน C stack overflow (hook ครั้งเดียวใน Env + depth guard)
+-- __namecall hook
 local ncState = Env.__ZYROX_NC_HOOK_STATE
-if type(ncState) ~= "table" then
-	ncState = { depth = 0, hooked = false }
-	Env.__ZYROX_NC_HOOK_STATE = ncState
-end
+if type(ncState) ~= "table" then ncState = { depth = 0, hooked = false }; Env.__ZYROX_NC_HOOK_STATE = ncState end
 if SafeMode.NamecallHook then
 	task.defer(function()
 		if App.Destroyed or Env.ZYROX_UNLOADED then return end
-		if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" then
-			if not ncState.hooked then
-				local ok, err = pcall(function()
-					local prev; prev = hookmetamethod(game, "__namecall", function(self, ...)
-						if ncState.depth > 0 or App.Destroyed or Env.ZYROX_UNLOADED or Guard.PanicActive then
-							return prev(self, ...)
+		if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" and not ncState.hooked then
+			local ok, err = pcall(function()
+				local prev; prev = hookmetamethod(game, "__namecall", function(self, ...)
+					if ncState.depth > 0 or App.Destroyed or Env.ZYROX_UNLOADED or Guard.PanicActive then return prev(self, ...) end
+					local callerOk, isCaller = pcall(checkcaller)
+					if callerOk and isCaller then return prev(self, ...) end
+					local m = getnamecallmethod()
+					if (m == "FireServer" or m == "InvokeServer") and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
+						local args, pl = table.pack(...), select(1, ...)
+						if type(pl) == "table" and (pl.direction ~= nil or pl.origin ~= nil) then
+							ncState.depth += 1
+							pcall(function()
+								SanitizeSpreadPayload(pl)
+								local cam, orig, applied = workspace.CurrentCamera, pl.origin or (workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position), false
+								if Config.SilentAim and App.CurrentTarget and App.CurrentTarget.part and App.CurrentTarget.part.Parent then
+									local okP, rp = pcall(PVP_ResolveSilentTarget, App.CurrentTarget.part)
+									local part = (okP and rp and rp.Parent) and rp or App.CurrentTarget.part
+									local tp = cam and GetAdjustedTargetPos(cam, part) or part.Position
+									if CanModifySilentPayload(pl, orig, tp) then local d = tp - orig; if d.Magnitude > 0.01 then pl.direction, pl.aim, applied = d.Unit, true, true end end
+								end
+								if not applied and (Config.PVPSilentAim or Config.BodyToHead) then
+									local okP, pp = pcall(PVP_ResolveSilentTarget, App.CurrentTarget and App.CurrentTarget.part or nil)
+									if okP and pp and pp.Parent then local tp = cam and GetAdjustedTargetPos(cam, pp) or pp.Position; if CanModifySilentPayload(pl, orig, tp) then local d = tp - orig; if d.Magnitude > 0.01 then pl.direction, pl.aim, pl.targetPart, pl.hitPart, pl.position, applied = d.Unit, true, pp, pp, tp, true end end end
+								end
+								if not applied and (Config.FarmZombieSilent or Config.FarmBossSilent) and App.CurrentFarmTarget and App.CurrentFarmTarget.part and App.CurrentFarmTarget.part.Parent then
+									local fp = App.CurrentFarmTarget.part
+									if Config.BodyToHead and not Config.BodyToHeadPlayersOnly and App.CurrentFarmTarget.model then local okH, hp = pcall(PVP_GetHeadPart, App.CurrentFarmTarget.model); if okH and hp and hp.Parent then fp = hp end end
+									if CanModifySilentPayload(pl, orig, fp.Position) then local d = fp.Position - orig; if d.Magnitude > 0.01 then pl.direction, pl.aim = d.Unit, true end end
+								end
+							end)
+							ncState.depth = math.max(0, ncState.depth - 1)
+							return prev(self, table.unpack(args, 1, args.n))
 						end
-						local callerOk, isCaller = pcall(checkcaller)
-						if callerOk and isCaller then return prev(self, ...) end
-						local m = getnamecallmethod()
-						if (m == "FireServer" or m == "InvokeServer") and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
-							local args, pl = table.pack(...), select(1, ...)
-							if type(pl) == "table" and (pl.direction ~= nil or pl.origin ~= nil) then
-								ncState.depth += 1
-								pcall(function()
-									SanitizeSpreadPayload(pl)
-									local cam, orig, applied = workspace.CurrentCamera, pl.origin or (workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position), false
-									if Config.SilentAim and App.CurrentTarget and App.CurrentTarget.part and App.CurrentTarget.part.Parent then
-										local okP, rp = pcall(PVP_ResolveSilentTarget, App.CurrentTarget.part)
-										local part = (okP and rp and rp.Parent) and rp or App.CurrentTarget.part
-										local tp = cam and GetAdjustedTargetPos(cam, part) or part.Position
-										if CanModifySilentPayload(pl, orig, tp) then local d = tp - orig; if d.Magnitude > 0.01 then pl.direction, pl.aim, applied = d.Unit, true, true end end
-									end
-									if not applied and (Config.PVPSilentAim or Config.BodyToHead) then
-										local okP, pp = pcall(PVP_ResolveSilentTarget, App.CurrentTarget and App.CurrentTarget.part or nil)
-										if okP and pp and pp.Parent then local tp = cam and GetAdjustedTargetPos(cam, pp) or pp.Position; if CanModifySilentPayload(pl, orig, tp) then local d = tp - orig; if d.Magnitude > 0.01 then pl.direction, pl.aim, pl.targetPart, pl.hitPart, pl.position, applied = d.Unit, true, pp, pp, tp, true end end end
-									end
-									if not applied and (Config.FarmZombieSilent or Config.FarmBossSilent) and App.CurrentFarmTarget and App.CurrentFarmTarget.part and App.CurrentFarmTarget.part.Parent then
-										local fp = App.CurrentFarmTarget.part
-										if Config.BodyToHead and not Config.BodyToHeadPlayersOnly and App.CurrentFarmTarget.model then local okH, hp = pcall(PVP_GetHeadPart, App.CurrentFarmTarget.model); if okH and hp and hp.Parent then fp = hp end end
-										if CanModifySilentPayload(pl, orig, fp.Position) then local d = fp.Position - orig; if d.Magnitude > 0.01 then pl.direction, pl.aim = d.Unit, true end end
-									end
-								end)
-								ncState.depth = math.max(0, ncState.depth - 1)
-								return prev(self, table.unpack(args, 1, args.n))
-							end
-						end
-						return prev(self, ...)
-					end)
-					ncState.hooked = (prev ~= nil)
-					App.oldNamecall, Env.ZYROX_HOOKED_NAMECALL, App.SilentHookSuccess = prev, true, (prev ~= nil)
+					end
+					return prev(self, ...)
 				end)
-				if not ok then App.SilentHookSuccess = false; warn("[ZYROX SHOP] Silent Aim hook failed: " .. tostring(err)) end
-			else
-				App.SilentHookSuccess = true
-			end
+				ncState.hooked = (prev ~= nil)
+				App.oldNamecall, Env.ZYROX_HOOKED_NAMECALL, App.SilentHookSuccess = prev, true, (prev ~= nil)
+			end)
+			if not ok then App.SilentHookSuccess = false; warn("[ZYROX SHOP] Silent Aim hook failed: " .. tostring(err)) end
+		elseif ncState.hooked then
+			App.SilentHookSuccess = true
 		end
 	end)
 end
@@ -604,7 +621,7 @@ local function ApplyCameraLock(cam,c2,t2,ap,dt)
 end
 do
 	App.FovGui = MakeGui(GenSessionId("RbxAnalytics_"),40,false)
-	App.FovCircle = New("Frame",{BackgroundTransparency=1,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(180,180)},App.FovGui); Corner(App.FovCircle,9999)
+	App.FovCircle = New("Frame",{BackgroundTransparency=1,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(180,180),Active=false},App.FovGui); Corner(App.FovCircle,9999)
 	App.FovStroke = Stroke(App.FovCircle,Theme.Accent,1.5,0.3)
 end
 RunService:BindToRenderStep("ZYROX_Aimbot",Enum.RenderPriority.Last.Value,function(dt)
@@ -711,13 +728,80 @@ task.spawn(function() while not App.Destroyed and not Env.ZYROX_UNLOADED do loca
 
 local BW,BH,SW,UI_BASE_SCALE = 750,588,176,0.85
 local function ViewSize() local s=App.Screen and App.Screen.AbsoluteSize or Vector2.zero; return (s.X>0 and s.Y>0) and s or (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280,720)) end
-local function TargetScale() local v=ViewSize(); local fit=math.min(v.X*0.97/BW,v.Y*0.95/BH); return math.clamp(math.min(fit*(Config.Maximized and 1 or 0.92),Config.Maximized and 1.4 or 1.1)*UI_BASE_SCALE*((Config.UIScalePercent or 100)/100),0.3,math.max(0.3,fit)) end
-local function ApplyScale(a) if App.Opening or not (App.MainScale and App.Main) then return end; if a and App.Main.Visible then Tween(App.MainScale,0.2,{Scale=TargetScale()}) else App.MainScale.Scale=TargetScale() end end
+local function TargetScale()
+	local v=ViewSize(); local fit=math.min(v.X*0.97/BW,v.Y*0.92/BH)
+	return math.clamp(math.min(fit*(Config.Maximized and 1 or 0.9),Config.Maximized and 1.3 or 1.05)*UI_BASE_SCALE*((Config.UIScalePercent or 100)/100),0.3,math.max(0.3,fit))
+end
+local function GetScaledBounds(t)
+	local s = ViewSize()
+	local sc = (t == App.Main and App.MainScale) and App.MainScale.Scale or 1
+	local raw = t.AbsoluteSize
+	local w = (raw.X > 0) and raw.X or ((t == App.Main and BW or 50) * sc)
+	local h = (raw.Y > 0) and raw.Y or ((t == App.Main and BH or 50) * sc)
+	return s, w, h
+end
+local function ClampCenterToScreen(cx, cy, target)
+	local t = target or App.Main
+	local s, w, h = GetScaledBounds(t)
+	local margin = 6
+	local minX = math.min(s.X * 0.5, w * 0.5 + margin)
+	local maxX = math.max(minX, s.X - w * 0.5 - margin)
+	local minY = math.min(s.Y * 0.5, h * 0.5 + margin)
+	local maxY = math.max(minY, s.Y - h * 0.5 - margin)
+	return math.clamp(cx, minX, maxX), math.clamp(cy, minY, maxY)
+end
+local function ApplyScale(a)
+	if App.Opening or App.isDraggingMain or not (App.MainScale and App.Main) then return end
+	local t=TargetScale(); if a and App.Main.Visible then Tween(App.MainScale,0.2,{Scale=t}) else App.MainScale.Scale=t end
+	if App.Main.Visible then
+		local s = ViewSize()
+		local cx, cy = ClampCenterToScreen((Config.WindowX or 0.5) * s.X, (Config.WindowY or 0.52) * s.Y, App.Main)
+		App.Main.Position = UDim2.fromOffset(cx, cy)
+	end
+end
+local function SavePosition(t,kx,ky)
+	local s=ViewSize(); if s.X<=0 or s.Y<=0 then return end; local sz,pos=t.AbsoluteSize,t.AbsolutePosition
+	local cx,cy=ClampCenterToScreen(pos.X+sz.X*0.5,pos.Y+sz.Y*0.5,t); local fx,fy=math.clamp(cx/s.X,0.02,0.98),math.clamp(cy/s.Y,0.02,0.98)
+	t.Position=UDim2.fromScale(fx,fy); SetConfig(kx,math.floor(fx*10000)/10000); SetConfig(ky,math.floor(fy*10000)/10000)
+end
+local function MakeDraggable(handle,target,kx,ky,onClick,opts)
+	opts=opts or {}; local th,activeInput,drag,moved,sp,sc = opts.threshold or 12,nil,false,false,Vector2.zero,Vector2.zero
+	handle.InputBegan:Connect(function(i)
+		if drag or not IsPointerInput(i) then return end
+		activeInput,drag,moved,sp=i,true,false,Vector2.new(i.Position.X,i.Position.Y)
+		local sz,ap=target.AbsoluteSize,target.AnchorPoint; sc=target.AbsolutePosition+Vector2.new(sz.X*ap.X,sz.Y*ap.Y)
+		if target==App.Main then App.isDraggingMain=true end; if opts.onPress then opts.onPress() end
+	end)
+	Track(UIS.InputChanged:Connect(function(i)
+		if not drag or not IsMoveInput(i) then return end
+		if i.UserInputType == Enum.UserInputType.Touch then
+			if activeInput and i ~= activeInput then return end
+		elseif activeInput and activeInput.UserInputType ~= Enum.UserInputType.MouseButton1 then
+			return
+		end
+		local d=Vector2.new(i.Position.X,i.Position.Y)-sp
+		if not moved and d.Magnitude>th then moved=true; if opts.onDragStart then opts.onDragStart() end end
+		if moved then local nx,ny=ClampCenterToScreen(sc.X+d.X,sc.Y+d.Y,target); target.Position=UDim2.fromOffset(nx,ny) end
+	end))
+	Track(UIS.InputEnded:Connect(function(i)
+		if not drag then return end
+		if i.UserInputType == Enum.UserInputType.Touch then
+			if activeInput and i ~= activeInput then return end
+		elseif i.UserInputType ~= Enum.UserInputType.MouseButton1 then
+			return
+		end
+		local wm=moved; drag,moved,activeInput=false,false,nil
+		if target==App.Main then App.isDraggingMain=false end
+		if wm then SavePosition(target,kx,ky) end; if opts.onRelease then opts.onRelease(wm) end; if not wm and onClick then onClick() end
+	end))
+end
 local function PlayAnim(open)
 	App.AnimToken+=1; local tok,t = App.AnimToken,TargetScale(); App.Opening=true
 	if open then
-		Config.WindowX,Config.WindowY = math.clamp(Config.WindowX or 0.5,0.2,0.8), math.clamp(Config.WindowY or 0.5,0.2,0.8)
-		App.Main.Size,App.Main.AnchorPoint,App.Main.Position,App.MainScale.Scale,App.Main.Visible = UDim2.fromOffset(BW,BH),Vector2.new(0.5,0.5),UDim2.fromScale(Config.WindowX,Config.WindowY),math.max(0.35,t*0.65),true
+		local s = ViewSize()
+		App.Main.Size,App.Main.AnchorPoint,App.MainScale.Scale,App.Main.Visible = UDim2.fromOffset(BW,BH),Vector2.new(0.5,0.5),math.max(0.35,t*0.65),true
+		local cx, cy = ClampCenterToScreen((Config.WindowX or 0.5) * s.X, (Config.WindowY or 0.52) * s.Y, App.Main)
+		App.Main.Position = UDim2.fromOffset(cx, cy)
 		Tween(App.MainScale,0.24,{Scale=t}); task.delay(0.26,function() if tok==App.AnimToken then App.Opening=false end end)
 	else
 		local s0 = App.MainScale.Scale; Tween(App.MainScale,0.18,{Scale=math.max(0.2,s0*0.5)}); task.delay(0.19,function() if tok==App.AnimToken then App.Main.Visible,App.MainScale.Scale,App.Opening=false,s0,false end end)
@@ -725,28 +809,11 @@ local function PlayAnim(open)
 end
 local function PlayOpen() PlayAnim(true) end
 local function SetWindow(v) SetConfig("WindowVisible",v); PlayAnim(v) end
-local function ClampCenterToScreen(cx,cy,hw,hh) local s=ViewSize(); local px,py=math.max(16,hw or 0),math.max(16,hh or 0); return math.clamp(cx,px,math.max(px,s.X-px)),math.clamp(cy,py,math.max(py,s.Y-py)) end
-local function SavePosition(t,kx,ky)
-	local s=ViewSize(); if s.X<=0 or s.Y<=0 then return end; local ap,sz,pos=t.AnchorPoint,t.AbsoluteSize,t.AbsolutePosition
-	local cx,cy=ClampCenterToScreen(pos.X+sz.X*ap.X,pos.Y+sz.Y*ap.Y,12,12); local fx,fy=math.clamp(cx/s.X,0.05,0.95),math.clamp(cy/s.Y,0.05,0.95)
-	t.Position=UDim2.fromScale(fx,fy); SetConfig(kx,math.floor(fx*10000)/10000); SetConfig(ky,math.floor(fy*10000)/10000)
-end
-local function MakeDraggable(handle,target,kx,ky,onClick,opts)
-	opts=opts or {}; local th,act,drag,moved,sp,sc,lc = opts.threshold or 8,nil,false,false,Vector3.zero,Vector2.zero,Vector2.zero
-	handle.InputBegan:Connect(function(i) if drag or not IsPointer(i) then return end; act,drag,moved,sp=i.UserInputType,true,false,i.Position; local sz,ap=target.AbsoluteSize,target.AnchorPoint; sc=target.AbsolutePosition+Vector2.new(sz.X*ap.X,sz.Y*ap.Y); lc=sc; if opts.onPress then opts.onPress() end end)
-	Track(UIS.InputChanged:Connect(function(i)
-		if not drag or not IsMove(i) or (act==Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.MouseMovement) or (act==Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.Touch) then return end
-		local d=i.Position-sp; if not moved and d.Magnitude>th then moved=true; if opts.onDragStart then opts.onDragStart() end end
-		if moved then local nx,ny=ClampCenterToScreen(sc.X+d.X,sc.Y+d.Y,16,16); lc=Vector2.new(nx,ny); target.Position=UDim2.fromOffset(nx,ny) end
-	end))
-	local function finish(i) if not drag or (i and act and i.UserInputType~=act) then return end; local wm=moved; drag,moved,act=false,false,nil; if wm then target.Position=UDim2.fromOffset(lc.X,lc.Y); SavePosition(target,kx,ky) end; if opts.onRelease then opts.onRelease(wm) end; if not wm and onClick then onClick() end end
-	Track(UIS.InputEnded:Connect(function(i) if IsPointer(i) then finish(i) end end)); Track(handle.InputEnded:Connect(function(i) if IsPointer(i) then finish(i) end end))
-end
 local function Toast(txt,on)
 	if App.Destroyed or Guard.PanicActive or not App.Screen then return end; if App.ActiveToast then App.ActiveToast:Destroy(); App.ActiveToast=nil end
-	local t = New("TextLabel",{Size=UDim2.fromOffset(0,36),AutomaticSize=Enum.AutomaticSize.X,AnchorPoint=Vector2.new(0.5,1),Position=UDim2.new(0.5,0,1,48),BorderSizePixel=0,Text=txt,TextSize=12,Font=FNT.M,BackgroundColor3=Theme.Surface2,TextColor3=Theme.Text,ZIndex=300},App.Screen)
+	local t = New("TextLabel",{Size=UDim2.fromOffset(0,36),AutomaticSize=Enum.AutomaticSize.X,AnchorPoint=Vector2.new(0.5,1),Position=UDim2.new(0.5,0,1,48),BorderSizePixel=0,Text=txt,TextSize=12,Font=FNT.M,BackgroundColor3=Theme.Surface2,TextColor3=Theme.Text,Active=false,ZIndex=300},App.Screen)
 	Corner(t,12); Stroke(t,Theme.Accent,1,0.35); Pad(t,36,18,0,0)
-	Corner(New("Frame",{Size=UDim2.fromOffset(8,8),Position=UDim2.new(0,-22,0.5,-4),BorderSizePixel=0,BackgroundColor3=(on==true) and RGB(70,200,120) or (on==false and Theme.Muted or Theme.Accent)},t),4)
+	Corner(New("Frame",{Size=UDim2.fromOffset(8,8),Position=UDim2.new(0,-22,0.5,-4),BorderSizePixel=0,BackgroundColor3=(on==true) and RGB(70,200,120) or (on==false and Theme.Muted or Theme.Accent),Active=false},t),4)
 	App.ActiveToast=t; Tween(t,0.3,{Position=UDim2.new(0.5,0,1,-26)})
 	task.delay(1.8,function() if App.ActiveToast==t and t.Parent then Tween(t,0.22,{Position=UDim2.new(0.5,0,1,48)}); task.delay(0.25,function() if t.Parent then t:Destroy() end; if App.ActiveToast==t then App.ActiveToast=nil end end) end end)
 end
@@ -772,41 +839,42 @@ local function SetPanicHide(active)
 end
 
 do
-	App.Main = New("Frame",{Name="Main",Size=UDim2.fromOffset(BW,BH),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),BorderSizePixel=0,BackgroundTransparency=1,Active=false,Visible=false,ZIndex=2},App.Screen)
-	App.Deco = New("Frame",{Name="Deco",Size=UDim2.new(1,-100,1,-84),Position=UDim2.fromOffset(88,72),BorderSizePixel=0,BackgroundColor3=Theme.Bg,BackgroundTransparency=0.02,ClipsDescendants=true,ZIndex=1},App.Main); Corner(App.Deco,18)
-	New("TextLabel",{Size=UDim2.fromOffset(500,100),AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-18,1,-6),BackgroundTransparency=1,Text="ZYROX SHOP",Font=FNT.B,TextSize=68,TextColor3=Theme.Accent,TextXAlignment=Enum.TextXAlignment.Right,TextTransparency=0.94,ZIndex=1},App.Deco)
-	local inner = New("Frame",{Size=UDim2.new(1,-8,1,-8),Position=UDim2.fromOffset(4,4),BackgroundTransparency=1,ZIndex=2},App.Deco); Corner(inner,15); Stroke(inner,Theme.Accent,1,0.86); AddHudBrackets(inner,10,Theme.Accent2,0.4)
+	App.Main = New("Frame",{Name="Main",Size=UDim2.fromOffset(BW,BH),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.52),BorderSizePixel=0,BackgroundTransparency=1,Active=false,Visible=false,ZIndex=2},App.Screen)
+	App.Deco = New("Frame",{Name="Deco",Size=UDim2.new(1,-100,1,-84),Position=UDim2.fromOffset(88,72),BorderSizePixel=0,BackgroundColor3=Theme.Bg,BackgroundTransparency=0.02,ClipsDescendants=true,Active=false,ZIndex=1},App.Main); Corner(App.Deco,18)
+	New("TextLabel",{Size=UDim2.fromOffset(500,100),AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-18,1,-6),BackgroundTransparency=1,Text="ZYROX SHOP",Font=FNT.B,TextSize=68,TextColor3=Theme.Accent,TextXAlignment=Enum.TextXAlignment.Right,TextTransparency=0.94,Active=false,ZIndex=1},App.Deco)
+	local inner = New("Frame",{Size=UDim2.new(1,-8,1,-8),Position=UDim2.fromOffset(4,4),BackgroundTransparency=1,Active=false,ZIndex=2},App.Deco); Corner(inner,15); Stroke(inner,Theme.Accent,1,0.86); AddHudBrackets(inner,10,Theme.Accent2,0.4)
 	New("UIGradient",{Rotation=45,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Theme.Accent),ColorSequenceKeypoint.new(0.5,Theme.Accent2),ColorSequenceKeypoint.new(1,Theme.Stroke)})},Stroke(App.Deco,Color3.new(1,1,1),1.5,0.15))
 	App.MainScale = New("UIScale",{Scale=0.85},App.Main); Track(App.Screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() ApplyScale(false) end))
 
-	local Top = New("Frame",{Size=UDim2.new(1,-56,0,56),Position=UDim2.fromOffset(28,8),BackgroundColor3=Theme.Bg,BorderSizePixel=0,BackgroundTransparency=0,ClipsDescendants=true,ZIndex=20},App.Main); Corner(Top,18)
+	local Top = New("Frame",{Size=UDim2.new(1,-56,0,56),Position=UDim2.fromOffset(28,8),BackgroundColor3=Theme.Bg,BorderSizePixel=0,BackgroundTransparency=0,ClipsDescendants=true,Active=true,ZIndex=20},App.Main); Corner(Top,18)
 	New("UIGradient",{Rotation=0,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Theme.Stroke),ColorSequenceKeypoint.new(0.5,Theme.Accent2),ColorSequenceKeypoint.new(1,Theme.Stroke)})},Stroke(Top,Color3.new(1,1,1),1.4,0.2))
-	local Badge = New("Frame",{Size=UDim2.fromOffset(36,36),Position=UDim2.fromOffset(13,10),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,ZIndex=22},Top); Corner(Badge,10); Stroke(Badge,Theme.Accent2,1.2,0.25)
+	local Badge = New("Frame",{Size=UDim2.fromOffset(36,36),Position=UDim2.fromOffset(13,10),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,Active=false,ZIndex=22},Top); Corner(Badge,10); Stroke(Badge,Theme.Accent2,1.2,0.25)
 	local BadgeZ = Text(Badge,"Z",18,FNT.B,Color3.new(1,1,1),Enum.TextXAlignment.Center); BadgeZ.Size,BadgeZ.ZIndex=UDim2.fromScale(1,1),23; GoldGrad(BadgeZ,35)
 	local Brand = Text(Top,"",15,FNT.B,"Text"); Brand.RichText,Brand.Text,Brand.Position,Brand.Size,Brand.ZIndex = true,'ZYROX <font color="#'..Theme.Accent:ToHex()..'">SHOP</font>',UDim2.fromOffset(58,10),UDim2.new(0,125,0,22),22
-	local EditionTag = New("TextLabel",{Size=UDim2.fromOffset(66,16),Position=UDim2.fromOffset(175,13),BackgroundColor3=Theme.Accent,BackgroundTransparency=0.85,Text="VIP LUXURY",TextColor3=Theme.Accent2,Font=FNT.B,TextSize=8,BorderSizePixel=0,ZIndex=22},Top); Corner(EditionTag,4); Stroke(EditionTag,Theme.Accent,1,0.45)
+	local EditionTag = New("TextLabel",{Size=UDim2.fromOffset(66,16),Position=UDim2.fromOffset(175,13),BackgroundColor3=Theme.Accent,BackgroundTransparency=0.85,Text="VIP LUXURY",TextColor3=Theme.Accent2,Font=FNT.B,TextSize=8,BorderSizePixel=0,Active=false,ZIndex=22},Top); Corner(EditionTag,4); Stroke(EditionTag,Theme.Accent,1,0.45)
 	App.BrandSub = Text(Top,tostring(game.Name or ""),10,FNT.R,"Muted"); App.BrandSub.Position,App.BrandSub.Size,App.BrandSub.ZIndex = UDim2.fromOffset(58,31),UDim2.new(1,-280,0,16),22
 	local function WinBtn(kind,xOff,danger)
-		local b = New("TextButton",{Size=UDim2.fromOffset(32,32),Position=UDim2.new(1,xOff,0.5,-16),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,Text="",AutoButtonColor=false,ZIndex=24},Top); Corner(b,9); Stroke(b,Theme.Stroke,1,0.4)
+		local b = New("TextButton",{Size=UDim2.fromOffset(32,32),Position=UDim2.new(1,xOff,0.5,-16),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,Text="",AutoButtonColor=false,Active=true,ZIndex=24},Top); Corner(b,9); Stroke(b,Theme.Stroke,1,0.4)
 		local paint = Icon(b,kind,7,7); paint(Theme.Text)
 		b.MouseEnter:Connect(function() b.BackgroundColor3=danger and RGB(200,70,80) or Theme.Button; paint(danger and Color3.new(1,1,1) or Theme.Accent2) end)
 		b.MouseLeave:Connect(function() b.BackgroundColor3=Theme.Surface2; paint(Theme.Text) end); return b
 	end
 	local MinBtn,CloseBtn = WinBtn("minus",-86,false), WinBtn("close",-48,true)
-	CloseBtn.MouseButton1Click:Connect(function() SetWindow(false) end); MinBtn.MouseButton1Click:Connect(function() if not App.Opening then SetWindow(false) end end)
-	local pill = New("Frame",{Size=UDim2.fromOffset(114,26),Position=UDim2.new(1,-210,0.5,-13),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,ZIndex=22},Top); Corner(pill,8); Stroke(pill,Theme.Stroke,1,0.4)
-	Corner(New("Frame",{Size=UDim2.fromOffset(6,6),Position=UDim2.fromOffset(11,10),BackgroundColor3=Theme.Accent2,BorderSizePixel=0,ZIndex=23},pill),3)
+	BindCleanTap(CloseBtn, function() SetWindow(false) end)
+	BindCleanTap(MinBtn, function() if not App.Opening then SetWindow(false) end end)
+	local pill = New("Frame",{Size=UDim2.fromOffset(114,26),Position=UDim2.new(1,-210,0.5,-13),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,Active=false,ZIndex=22},Top); Corner(pill,8); Stroke(pill,Theme.Stroke,1,0.4)
+	Corner(New("Frame",{Size=UDim2.fromOffset(6,6),Position=UDim2.fromOffset(11,10),BackgroundColor3=Theme.Accent2,BorderSizePixel=0,Active=false,ZIndex=23},pill),3)
 	App.TopClockLabel = Text(pill,"",11,FNT.M,"Sub"); App.TopClockLabel.Position,App.TopClockLabel.Size,App.TopClockLabel.ZIndex = UDim2.fromOffset(24,0),UDim2.new(1,-28,1,0),23
 	MakeDraggable(Top,App.Main,"WindowX","WindowY")
 
-	App.Rail = New("Frame",{Size=UDim2.new(0,64,1,-84),Position=UDim2.fromOffset(12,72),BackgroundColor3=Theme.Bg,BorderSizePixel=0,BackgroundTransparency=0,ClipsDescendants=true,ZIndex=10},App.Main); Corner(App.Rail,18); Stroke(App.Rail,Theme.Stroke,1,0.3)
-	local CatList = New("ScrollingFrame",{Size=UDim2.new(1,-16,1,-80),Position=UDim2.fromOffset(8,10),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,ScrollBarImageColor3=Theme.Accent,ScrollBarImageTransparency=0.3,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,ElasticBehavior=Enum.ElasticBehavior.Never,ZIndex=12},App.Rail); List(CatList,4); Pad(CatList,0,4,1,1)
-	local UserBox = New("Frame",{Size=UDim2.new(1,-16,0,52),Position=UDim2.new(0,8,1,-60),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,ZIndex=12},App.Rail); Corner(UserBox,11); Stroke(UserBox,Theme.Stroke,1,0.4)
-	local Avatar = New("ImageLabel",{Size=UDim2.fromOffset(34,34),Position=UDim2.new(0,9,0.5,-17),BackgroundColor3=Theme.Button,BorderSizePixel=0,Image="rbxthumb://type=AvatarHeadShot&id="..LocalPlayer.UserId.."&w=60&h=60",ZIndex=13},UserBox); Corner(Avatar,17); Stroke(Avatar,Theme.Accent,1.5,0.15)
+	App.Rail = New("Frame",{Size=UDim2.new(0,64,1,-84),Position=UDim2.fromOffset(12,72),BackgroundColor3=Theme.Bg,BorderSizePixel=0,BackgroundTransparency=0,ClipsDescendants=true,Active=false,ZIndex=10},App.Main); Corner(App.Rail,18); Stroke(App.Rail,Theme.Stroke,1,0.3)
+	local CatList = New("ScrollingFrame",{Size=UDim2.new(1,-16,1,-80),Position=UDim2.fromOffset(8,10),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,ScrollBarImageColor3=Theme.Accent,ScrollBarImageTransparency=0.3,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,ElasticBehavior=Enum.ElasticBehavior.Never,Active=true,ZIndex=12},App.Rail); List(CatList,4); Pad(CatList,0,4,1,1)
+	local UserBox = New("Frame",{Size=UDim2.new(1,-16,0,52),Position=UDim2.new(0,8,1,-60),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,Active=false,ZIndex=12},App.Rail); Corner(UserBox,11); Stroke(UserBox,Theme.Stroke,1,0.4)
+	local Avatar = New("ImageLabel",{Size=UDim2.fromOffset(34,34),Position=UDim2.new(0,9,0.5,-17),BackgroundColor3=Theme.Button,BorderSizePixel=0,Image="rbxthumb://type=AvatarHeadShot&id="..LocalPlayer.UserId.."&w=60&h=60",Active=false,ZIndex=13},UserBox); Corner(Avatar,17); Stroke(Avatar,Theme.Accent,1.5,0.15)
 	local UName,UTag = Text(UserBox,LocalPlayer.DisplayName,12,FNT.B,"Text"), Text(UserBox,"@"..LocalPlayer.Name,10,FNT.R,"Muted")
 	UName.Position,UName.Size,UName.ZIndex = UDim2.fromOffset(52,9),UDim2.new(1,-58,0,18),13; UTag.Position,UTag.Size,UTag.ZIndex = UDim2.fromOffset(52,27),UDim2.new(1,-58,0,14),13
 
-	App.Body = New("Frame",{Size=UDim2.new(1,-100,1,-84),Position=UDim2.fromOffset(88,72),BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,ZIndex=4},App.Main); Pad(App.Body,14,10,12,10)
+	App.Body = New("Frame",{Size=UDim2.new(1,-100,1,-84),Position=UDim2.fromOffset(88,72),BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,Active=false,ZIndex=4},App.Main); Pad(App.Body,14,10,12,10)
 	local function SetSidebarExpanded(exp)
 		local w = exp and SW or 64; Tween(App.Rail,0.22,{Size=UDim2.new(0,w,1,-84)})
 		for _, f in ipairs({App.Body,App.Deco}) do Tween(f,0.22,{Position=UDim2.fromOffset(w+24,72),Size=UDim2.new(1,-(w+36),1,-84)}) end
@@ -823,31 +891,33 @@ local function SelectTab(id)
 	for _, t in ipairs(App.TabList) do t.active=(t.id==id); t.paint() end
 end
 local function Category(name,id,kind)
-	local b = New("TextButton",{Size=UDim2.new(1,0,0,42),BackgroundTransparency=1,BorderSizePixel=0,Text="",AutoButtonColor=false,LayoutOrder=Next(App.CatList),ZIndex=14},App.CatList); Corner(b,12)
+	local b = New("TextButton",{Size=UDim2.new(1,0,0,42),BackgroundTransparency=1,BorderSizePixel=0,Text="",AutoButtonColor=false,Active=true,LayoutOrder=Next(App.CatList),ZIndex=14},App.CatList); Corner(b,12)
 	local bst,setIcon,lbl = Stroke(b,Theme.Accent,1,1), Icon(b,kind,15,12), Text(b,name,13,FNT.M); lbl.Position,lbl.Size,lbl.ZIndex=UDim2.fromOffset(44,0),UDim2.new(1,-48,1,0),15
 	local tab = {id=id,active=false,hover=false}
 	function tab.paint() b.BackgroundColor3,b.BackgroundTransparency=tab.active and Theme.Accent or Theme.Button,tab.active and 0 or (tab.hover and 0.45 or 1); bst.Color,bst.Transparency=Theme.Accent2,tab.active and 0.35 or 1; local c=tab.active and Theme.OnAccent or Theme.Sub; lbl.TextColor3=c; setIcon(c) end
-	App.TabList[#App.TabList+1]=tab; tab.paint(); b.MouseEnter:Connect(function() tab.hover=true; tab.paint() end); b.MouseLeave:Connect(function() tab.hover=false; tab.paint() end); b.MouseButton1Click:Connect(function() SelectTab(id) end)
+	App.TabList[#App.TabList+1]=tab; tab.paint(); b.MouseEnter:Connect(function() tab.hover=true; tab.paint() end); b.MouseLeave:Connect(function() tab.hover=false; tab.paint() end)
+	BindCleanTap(b, function() SelectTab(id) end)
 end
 local function MakePage(id,title,sub)
-	local p = New("ScrollingFrame",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=Theme.Accent,ScrollBarImageTransparency=0.4,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,Visible=false,ZIndex=5},App.Body); List(p,8); Pad(p,0,8,0,14)
-	local h = New("Frame",{Size=UDim2.new(1,0,0,56),BackgroundTransparency=1,LayoutOrder=Next(p)},p)
+	local p = New("ScrollingFrame",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=Theme.Accent,ScrollBarImageTransparency=0.4,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,ElasticBehavior=Enum.ElasticBehavior.Never,Active=true,Visible=false,ZIndex=5},App.Body); List(p,8); Pad(p,0,8,0,14)
+	local h = New("Frame",{Size=UDim2.new(1,0,0,56),BackgroundTransparency=1,Active=false,LayoutOrder=Next(p)},p)
 	local t,s = Text(h,title,22,FNT.B,"Text"), Text(h,sub or "",11,FNT.R,"Muted"); t.Size,s.Position,s.Size=UDim2.new(1,0,0,28),UDim2.fromOffset(0,28),UDim2.new(1,0,0,18)
-	local hb = New("Frame",{Size=UDim2.new(1,0,0,2),Position=UDim2.fromOffset(0,50),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1)},h); Corner(hb,1); GoldGrad(hb,0).Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(0.45,0.5),NumberSequenceKeypoint.new(1,1)})
+	local hb = New("Frame",{Size=UDim2.new(1,0,0,2),Position=UDim2.fromOffset(0,50),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),Active=false},h); Corner(hb,1); GoldGrad(hb,0).Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(0.45,0.5),NumberSequenceKeypoint.new(1,1)})
 	App.Pages[id] = p; return p
 end
 
 local function SaveCollapsed() local t={}; for id, v in pairs(App.Collapsed) do if v then t[#t+1]=id end end; table.sort(t); SetConfig("CollapsedSections",table.concat(t,"|")) end
 local CurrentSection = nil
 local function Section(p,title)
-	local hdr = New("TextButton",{Size=UDim2.new(1,0,0,34),BackgroundTransparency=1,Text="",AutoButtonColor=false,LayoutOrder=Next(p)},p)
-	Corner(New("Frame",{Size=UDim2.fromOffset(3,14),Position=UDim2.new(0,2,0.5,-7),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1)},hdr),2); GoldGrad(hdr:FindFirstChildOfClass("Frame"),90)
+	local hdr = New("TextButton",{Size=UDim2.new(1,0,0,34),BackgroundTransparency=1,Text="",AutoButtonColor=false,Active=true,LayoutOrder=Next(p)},p)
+	Corner(New("Frame",{Size=UDim2.fromOffset(3,14),Position=UDim2.new(0,2,0.5,-7),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),Active=false},hdr),2); GoldGrad(hdr:FindFirstChildOfClass("Frame"),90)
 	local lbl = Text(hdr,title,13,FNT.B,"Accent"); lbl.Position,lbl.Size=UDim2.fromOffset(14,0),UDim2.new(1,-44,1,0)
-	local chev = New("Frame",{Size=UDim2.fromOffset(14,14),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(1,-18,0.5,0),BackgroundTransparency=1},hdr)
-	local c1,c2 = New("Frame",{Size=UDim2.fromOffset(8,2),Position=UDim2.fromOffset(1,6),Rotation=45,BackgroundColor3=Theme.Muted,BorderSizePixel=0},chev), New("Frame",{Size=UDim2.fromOffset(8,2),Position=UDim2.fromOffset(6,6),Rotation=-45,BackgroundColor3=Theme.Muted,BorderSizePixel=0},chev); Corner(c1,1); Corner(c2,1)
+	local chev = New("Frame",{Size=UDim2.fromOffset(14,14),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(1,-18,0.5,0),BackgroundTransparency=1,Active=false},hdr)
+	local c1,c2 = New("Frame",{Size=UDim2.fromOffset(8,2),Position=UDim2.fromOffset(1,6),Rotation=45,BackgroundColor3=Theme.Muted,BorderSizePixel=0,Active=false},chev), New("Frame",{Size=UDim2.fromOffset(8,2),Position=UDim2.fromOffset(6,6),Rotation=-45,BackgroundColor3=Theme.Muted,BorderSizePixel=0,Active=false},chev); Corner(c1,1); Corner(c2,1)
 	local sec = {label=hdr,items={},collapsed=App.Collapsed[title]==true}
 	function sec.refresh(a) local any=false; for _, it in ipairs(sec.items) do if it.matched then any=true end; it.frame.Visible=it.matched and not sec.collapsed end; hdr.Visible=(#sec.items==0) or any; local r=sec.collapsed and -90 or 0; if a then Tween(chev,0.16,{Rotation=r}) else chev.Rotation=r end end
-	sec.refresh(false); hdr.MouseButton1Click:Connect(function() sec.collapsed=not sec.collapsed; App.Collapsed[title]=sec.collapsed; SaveCollapsed(); sec.refresh(true) end)
+	sec.refresh(false)
+	BindCleanTap(hdr, function() sec.collapsed=not sec.collapsed; App.Collapsed[title]=sec.collapsed; SaveCollapsed(); sec.refresh(true) end)
 	CurrentSection=sec; App.SectionsByPage[p]=App.SectionsByPage[p] or {}; table.insert(App.SectionsByPage[p],sec); return sec
 end
 local function Register(row,s) if CurrentSection then table.insert(CurrentSection.items,{frame=row,search=string.lower(s or ""),matched=true}); CurrentSection.refresh(false) end end
@@ -859,77 +929,194 @@ end
 
 local function AttachBadge(parent,risk,ro)
 	if not risk then return end; local ir=risk:lower()=="risk"; local c=ir and RGB(235,75,90) or RGB(45,185,110)
-	local tag = New("TextLabel",{Size=UDim2.fromOffset(64,18),Position=UDim2.new(1,-(ro or 138),0.5,-9),BackgroundColor3=c,BackgroundTransparency=0.84,Text=ir and "เสี่ยงแบน" or "SAFE",TextColor3=ir and RGB(255,115,125) or RGB(95,235,155),Font=FNT.B,TextSize=9.5,BorderSizePixel=0,ZIndex=4},parent); Corner(tag,5); Stroke(tag,c,1,0.55)
+	local tag = New("TextLabel",{Size=UDim2.fromOffset(64,18),Position=UDim2.new(1,-(ro or 138),0.5,-9),BackgroundColor3=c,BackgroundTransparency=0.84,Text=ir and "เสี่ยงแบน" or "SAFE",TextColor3=ir and RGB(255,115,125) or RGB(95,235,155),Font=FNT.B,TextSize=9.5,BorderSizePixel=0,Active=false,ZIndex=4},parent); Corner(tag,5); Stroke(tag,c,1,0.55)
 end
 local function Toggle(p,o)
-	local row = Panel(p,UDim2.new(1,0,0,62),"TextButton"); HoverRow(row); Register(row,o.title.." "..(o.desc or "")); local rs=row:FindFirstChildOfClass("UIStroke")
-	local dot = New("Frame",{Size=UDim2.fromOffset(8,8),Position=UDim2.fromOffset(18,17),BackgroundColor3=RGB(70,220,120),BorderSizePixel=0,Visible=false,ZIndex=3},row); Corner(dot,4)
-	local tw = o.badge and -154 or -92; local t,d = Text(row,o.title,13.5,FNT.B,"Text"), Text(row,o.desc or "",11.5,FNT.R,"Sub"); AttachBadge(row,o.badge)
-	local trk = New("Frame",{Size=UDim2.fromOffset(46,24),Position=UDim2.new(1,-62,0.5,-12),BackgroundColor3=Theme.Button,BorderSizePixel=0},row); Corner(trk,12); local ts=Stroke(trk,Theme.Stroke,1,0.2)
-	local fill = New("Frame",{Size=UDim2.fromScale(1,1),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),BackgroundTransparency=1},trk); Corner(fill,12); GoldGrad(fill,0)
-	local knob = New("Frame",{Size=UDim2.fromOffset(18,18),Position=UDim2.fromOffset(3,3),BorderSizePixel=0},trk); Corner(knob,9); local state=Config[o.key]==true
+	local row = Panel(p,UDim2.new(1,0,0,62),"TextButton"); row.Active=true; row.ZIndex=6; HoverRow(row); Register(row,o.title.." "..(o.desc or "")); local rs=row:FindFirstChildOfClass("UIStroke")
+	local dot = New("Frame",{Size=UDim2.fromOffset(8,8),Position=UDim2.fromOffset(18,17),BackgroundColor3=RGB(70,220,120),BorderSizePixel=0,Visible=false,Active=false,ZIndex=7},row); Corner(dot,4)
+	local tw = o.badge and -154 or -92; local t,d = Text(row,o.title,13.5,FNT.B,"Text"), Text(row,o.desc or "",11.5,FNT.R,"Sub"); t.ZIndex,d.ZIndex=7,7; AttachBadge(row,o.badge)
+	local trk = New("Frame",{Size=UDim2.fromOffset(46,24),Position=UDim2.new(1,-62,0.5,-12),BackgroundColor3=Theme.Button,BorderSizePixel=0,Active=false,ZIndex=7},row); Corner(trk,12); local ts=Stroke(trk,Theme.Stroke,1,0.2)
+	local fill = New("Frame",{Size=UDim2.fromScale(1,1),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),BackgroundTransparency=1,Active=false,ZIndex=7},trk); Corner(fill,12); GoldGrad(fill,0)
+	local knob = New("Frame",{Size=UDim2.fromOffset(18,18),Position=UDim2.fromOffset(3,3),BorderSizePixel=0,Active=false,ZIndex=8},trk); Corner(knob,9); local state=Config[o.key]==true
 	local function upd() if not state then dot.Visible=false; t.Position,d.Position=UDim2.fromOffset(18,11),UDim2.fromOffset(18,32); return end; local ok,res=true,true; if o.check then ok,res=pcall(o.check) end; dot.Visible,dot.BackgroundColor3=true,(ok and res==true) and RGB(70,220,120) or RGB(235,75,90); t.Position,d.Position=UDim2.fromOffset(32,11),UDim2.fromOffset(32,32) end
 	t.Size,d.Size = UDim2.new(1,tw,0,20), UDim2.new(1,tw,0,18)
 	local function rnd(a) Apply(fill,a,{BackgroundTransparency=state and 0 or 1}); Apply(knob,a,{Position=state and UDim2.fromOffset(25,3) or UDim2.fromOffset(3,3),BackgroundColor3=state and Theme.OnAccent or Theme.Sub}); ts.Color=state and Theme.Accent2 or Theme.Stroke; if rs then rs.Color,rs.Transparency=state and Theme.Accent or Theme.Stroke,state and 0.45 or 0.3 end; upd() end
-	rnd(false); row.MouseButton1Click:Connect(function()
-		if o.canToggle and not o.canToggle(not state) then state=false; SetConfig(o.key,false,true); rnd(false); SafeCall(o.callback,false); return end
-		state=not state; SetConfig(o.key,state); rnd(true); SafeCall(o.callback,state); task.spawn(function() for _, fn in ipairs(App.StatusCheckers) do pcall(fn) end end)
+	rnd(false)
+	BindCleanTap(row, function()
+		local nextState = not state
+		if o.canToggle then
+			local okCan, allow = pcall(o.canToggle, nextState)
+			if okCan and allow == false then state=false; SetConfig(o.key,false,true); rnd(false); SafeCall(o.callback,false); return end
+		end
+		state=nextState; SetConfig(o.key,state); rnd(true); SafeCall(o.callback,state)
 	end)
 	App.StatusCheckers[#App.StatusCheckers+1]=upd; App.Refreshers[#App.Refreshers+1]=function() state=Config[o.key]==true; rnd(false); SafeCall(o.callback,state) end; SafeDefer(o.callback,state); task.defer(upd)
 end
 local function Slider(p,o)
 	local min,max,step = o.min,o.max,o.step or 1; local row=Panel(p,UDim2.new(1,0,0,74)); Register(row,o.title.." "..(o.desc or "")); local tw=o.badge and -185 or -110
 	local t,d = Text(row,o.title,13.5,FNT.B,"Text"), Text(row,o.desc or "",11.5,FNT.R,"Sub"); t.Position,t.Size,d.Position,d.Size=UDim2.fromOffset(18,10),UDim2.new(1,tw,0,20),UDim2.fromOffset(18,30),UDim2.new(1,tw,0,16); if o.badge then AttachBadge(row,o.badge,174) end
-	local pill = New("Frame",{Size=UDim2.fromOffset(84,24),Position=UDim2.new(1,-100,0,9),BackgroundColor3=Theme.Surface2,BorderSizePixel=0},row); Corner(pill,7); local ps=Stroke(pill,Theme.Accent,1,0.4)
-	local val = New("TextBox",{Size=UDim2.fromOffset(84,24),Position=UDim2.new(1,-100,0,9),BackgroundTransparency=1,BorderSizePixel=0,Text="",TextSize=11.5,Font=FNT.B,TextColor3=Theme.Accent2,TextXAlignment=Enum.TextXAlignment.Center,ClearTextOnFocus=false,ZIndex=3},row)
-	local bar = New("Frame",{Size=UDim2.new(1,-36,0,6),Position=UDim2.fromOffset(18,57),BackgroundColor3=Theme.Button,BorderSizePixel=0},row); Corner(bar,3)
-	local fill = New("Frame",{Size=UDim2.fromScale(0,1),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1)},bar); Corner(fill,3); GoldGrad(fill,0)
-	local knob = New("Frame",{Size=UDim2.fromOffset(16,16),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0,0.5),BackgroundColor3=Theme.Text,BorderSizePixel=0},bar); Corner(knob,8); Stroke(knob,Theme.Accent,2.5,0)
-	local hit = New("TextButton",{Size=UDim2.new(1,-36,0,28),Position=UDim2.fromOffset(18,46),BackgroundTransparency=1,Text="",AutoButtonColor=false},row)
+	local pill = New("Frame",{Size=UDim2.fromOffset(84,24),Position=UDim2.new(1,-100,0,9),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,Active=false,ZIndex=7},row); Corner(pill,7); local ps=Stroke(pill,Theme.Accent,1,0.4)
+	local val = New("TextBox",{Size=UDim2.fromOffset(84,24),Position=UDim2.new(1,-100,0,9),BackgroundTransparency=1,BorderSizePixel=0,Text="",TextSize=11.5,Font=FNT.B,TextColor3=Theme.Accent2,TextXAlignment=Enum.TextXAlignment.Center,ClearTextOnFocus=false,Active=true,ZIndex=10},row)
+	local bar = New("Frame",{Size=UDim2.new(1,-36,0,6),Position=UDim2.fromOffset(18,57),BackgroundColor3=Theme.Button,BorderSizePixel=0,Active=false},row); Corner(bar,3)
+	local fill = New("Frame",{Size=UDim2.fromScale(0,1),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),Active=false},bar); Corner(fill,3); GoldGrad(fill,0)
+	local knob = New("Frame",{Size=UDim2.fromOffset(16,16),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0,0.5),BackgroundColor3=Theme.Text,BorderSizePixel=0,Active=false},bar); Corner(knob,8); Stroke(knob,Theme.Accent,2.5,0)
+	local hit = New("TextButton",{Size=UDim2.new(1,-36,0,34),Position=UDim2.fromOffset(18,43),BackgroundTransparency=1,Text="",AutoButtonColor=false,Active=true,ZIndex=5},row)
 	local value = math.clamp(Config[o.key] or min,min,max); if value==0 then value=0 end
 	local function show() local a=(value-min)/(max-min); fill.Size,knob.Position,val.Text=UDim2.fromScale(a,1),UDim2.fromScale(a,0.5),string.format("%g",value)..(o.suffix or "") end
 	local function setV(v,fire,exact) v=exact and math.clamp(v,min,max) or math.clamp(math.floor((v-min)/step+0.5)*step+min,min,max); v=math.floor(v*1000+0.5)/1000; if v==0 then v=0 end; if v==value and fire then show(); return end; value=v; show(); if fire then SetConfig(o.key,v); SafeCall(o.callback,v) end end
-	val.Focused:Connect(function() ps.Color,ps.Transparency,val.Text=Theme.Text,0,string.format("%g",value) end)
-	val.FocusLost:Connect(function() ps.Color,ps.Transparency=Theme.Accent,0.4; local n=tonumber(val.Text:match("[%-%.%d]+") or ""); if n then setV(n,true,true) else show() end end)
-	local drag=false; local function fx(x) setV(min+(max-min)*math.clamp((x-bar.AbsolutePosition.X)/math.max(1,bar.AbsoluteSize.X),0,1),true,false) end
-	hit.InputBegan:Connect(function(i) if IsPointer(i) then drag,p.ScrollingEnabled=true,false; knob.Size=UDim2.fromOffset(19,19); fx(i.Position.X) end end)
-	Track(UIS.InputChanged:Connect(function(i) if drag and IsMove(i) then fx(i.Position.X) end end)); Track(UIS.InputEnded:Connect(function(i) if drag and IsPointer(i) then drag,p.ScrollingEnabled=false,true; knob.Size=UDim2.fromOffset(16,16) end end))
+	local drag, activeTouch = false, nil
+	local function applyFromX(x)
+		local width = math.max(1, bar.AbsoluteSize.X)
+		local alpha = math.clamp((x - bar.AbsolutePosition.X) / width, 0, 1)
+		setV(min + (max - min) * alpha, true, false)
+	end
+	local function endDrag()
+		if not drag then return end
+		drag, activeTouch = false, nil
+		p.ScrollingEnabled = true
+		knob.Size = UDim2.fromOffset(16,16)
+	end
+	val.Focused:Connect(function() endDrag(); ps.Color,ps.Transparency,val.Text=Theme.Text,0,string.format("%g",value) end)
+	val.FocusLost:Connect(function()
+		endDrag()
+		ps.Color,ps.Transparency=Theme.Accent,0.4
+		local n=tonumber(val.Text:match("[%-%.%d]+") or "")
+		if n then setV(n,true,true) else show() end
+	end)
+	hit.InputBegan:Connect(function(input)
+		if drag or not IsPointerInput(input) then return end
+		drag = true
+		activeTouch = (input.UserInputType == Enum.UserInputType.Touch) and input or nil
+		p.ScrollingEnabled = false
+		knob.Size = UDim2.fromOffset(19,19)
+		applyFromX(input.Position.X)
+	end)
+	Track(UIS.InputChanged:Connect(function(input)
+		if not drag then return end
+		if input.UserInputType == Enum.UserInputType.MouseMovement and not DeviceInfo.IsMobile then
+			applyFromX(input.Position.X)
+		elseif input.UserInputType == Enum.UserInputType.Touch and (activeTouch == nil or input == activeTouch) then
+			applyFromX(input.Position.X)
+		end
+	end))
+	Track(UIS.InputEnded:Connect(function(input)
+		if not drag then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input == activeTouch then
+			endDrag()
+		end
+	end))
 	show(); App.Refreshers[#App.Refreshers+1]=function() value=math.clamp(Config[o.key] or min,min,max); if value==0 then value=0 end; show(); SafeCall(o.callback,value) end; SafeDefer(o.callback,value)
 end
 local function Dropdown(p,o)
-	local opts,open,bh,ih = o.options or {},false,58,32; local row=Panel(p,UDim2.new(1,0,0,bh)); row.ClipsDescendants=true; Register(row,o.title.." "..(o.desc or ""))
-	local hb,tw = New("TextButton",{Size=UDim2.new(1,0,0,bh),BackgroundTransparency=1,Text="",AutoButtonColor=false},row), o.badge and -265 or -195
-	local t,d = Text(hb,o.title,13.5,FNT.B,"Text"), Text(hb,o.desc or "คลิกเพื่อเลือกตัวเลือก",11.5,FNT.R,"Sub"); t.Position,t.Size,d.Position,d.Size=UDim2.fromOffset(18,10),UDim2.new(1,tw,0,18),UDim2.fromOffset(18,30),UDim2.new(1,tw,0,16); if o.badge then AttachBadge(hb,o.badge,250) end
-	local sb = New("Frame",{Size=UDim2.fromOffset(162,28),Position=UDim2.new(1,-178,0.5,-14),BackgroundColor3=Theme.Surface2,BorderSizePixel=0},hb); Corner(sb,7); Stroke(sb,Theme.Accent,1,0.4)
-	local cur = Config[o.key] or opts[1] or "-"; local st=Text(sb,tostring(cur),10.5,FNT.B,"Accent2",Enum.TextXAlignment.Center); st.Size=UDim2.fromScale(1,1)
-	local lh = New("Frame",{Size=UDim2.new(1,-36,0,#opts*(ih+4)),Position=UDim2.fromOffset(18,bh+2),BackgroundTransparency=1},row); List(lh,4)
-	local function tog() open=not open; Tween(row,0.18,{Size=UDim2.new(1,0,0,open and (bh+#opts*(ih+4)+10) or bh)}) end
-	for _, opt in ipairs(opts) do local ob=New("TextButton",{Size=UDim2.new(1,0,0,ih),BackgroundColor3=Theme.Surface2,TextColor3=Theme.Text,BorderSizePixel=0,Text="   "..tostring(opt),TextSize=12,Font=FNT.M,TextXAlignment=Enum.TextXAlignment.Left,AutoButtonColor=false},lh); Corner(ob,7); ob.MouseEnter:Connect(function() ob.BackgroundColor3,ob.TextColor3=Theme.Button,Theme.Accent2 end); ob.MouseLeave:Connect(function() ob.BackgroundColor3,ob.TextColor3=Theme.Surface2,Theme.Text end); ob.MouseButton1Click:Connect(function() cur=opt; st.Text=tostring(opt); SetConfig(o.key,opt); tog(); SafeCall(o.callback,opt) end) end
-	hb.MouseButton1Click:Connect(tog); App.Refreshers[#App.Refreshers+1]=function() cur=Config[o.key] or opts[1] or "-"; st.Text=tostring(cur); SafeCall(o.callback,cur) end; SafeDefer(o.callback,cur)
+	local opts,open,bh,ih = o.options or {},false,58,32
+	local row = New("Frame",{Size=UDim2.new(1,0,0,bh),BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=false,Active=false,LayoutOrder=Next(p),ZIndex=6},p)
+	Register(row,o.title.." "..(o.desc or ""))
+
+	local tw = o.badge and -265 or -195
+	local hdr = New("Frame",{Size=UDim2.new(1,0,0,bh),Position=UDim2.fromOffset(0,0),BackgroundColor3=Theme.Surface,BackgroundTransparency=0.04,BorderSizePixel=0,Active=false,ZIndex=10},row)
+	Corner(hdr,12); Stroke(hdr,Theme.Stroke,1,0.3)
+
+	local hb = New("TextButton",{Size=UDim2.new(1,0,0,bh),BackgroundTransparency=1,Text="",AutoButtonColor=false,Active=true,ZIndex=16},hdr)
+	local t = Text(hdr,o.title,13.5,FNT.B,"Text")
+	local d = Text(hdr,o.desc or "คลิกเพื่อเลือกตัวเลือก",11.5,FNT.R,"Sub")
+	t.Position,t.Size,t.ZIndex = UDim2.fromOffset(18,10),UDim2.new(1,tw,0,18),14
+	d.Position,d.Size,d.ZIndex = UDim2.fromOffset(18,30),UDim2.new(1,tw,0,16),14
+	if o.badge then AttachBadge(hdr,o.badge,250) end
+
+	local sb = New("Frame",{Size=UDim2.fromOffset(162,28),Position=UDim2.new(1,-178,0.5,-14),BackgroundColor3=Theme.Surface2,BackgroundTransparency=0,BorderSizePixel=0,Active=false,ZIndex=14},hdr)
+	Corner(sb,7); Stroke(sb,Theme.Accent,1,0.4)
+	local cur = Config[o.key] or opts[1] or "-"
+	local st = Text(sb,tostring(cur),10.5,FNT.B,"Accent2",Enum.TextXAlignment.Center)
+	st.Size,st.ZIndex = UDim2.fromScale(1,1),15
+
+	local listH = #opts*(ih+4)+10
+	local listBox = New("Frame",{
+		Size=UDim2.new(1,0,0,listH),
+		Position=UDim2.fromOffset(0,bh+4),
+		BackgroundColor3=Theme.Surface,
+		BackgroundTransparency=0.04,
+		BorderSizePixel=0,
+		ClipsDescendants=true,
+		Visible=false,
+		Active=false,
+		ZIndex=30,
+	},row)
+	Corner(listBox,12); Stroke(listBox,Theme.Stroke,1,0.3)
+
+	local lh = New("Frame",{Size=UDim2.new(1,-24,1,-10),Position=UDim2.fromOffset(12,5),BackgroundTransparency=1,Active=false,ZIndex=31},listBox)
+	List(lh,4)
+
+	local function setOpen(v)
+		open = v
+		row.ZIndex = open and 25 or 6
+		listBox.Visible = open
+		row.Size = UDim2.new(1,0,0,open and (bh+listH+4) or bh)
+	end
+
+	for _, opt in ipairs(opts) do
+		local ob = New("TextButton",{
+			Size=UDim2.new(1,0,0,ih),
+			BackgroundColor3=Theme.Surface2,
+			BackgroundTransparency=0,
+			TextColor3=Theme.Text,
+			BorderSizePixel=0,
+			Text="   "..tostring(opt),
+			TextSize=12,
+			Font=FNT.M,
+			TextXAlignment=Enum.TextXAlignment.Left,
+			AutoButtonColor=false,
+			Active=true,
+			ZIndex=35,
+		},lh)
+		Corner(ob,7)
+		ob.MouseEnter:Connect(function() ob.BackgroundColor3,ob.TextColor3=Theme.Button,Theme.Accent2 end)
+		ob.MouseLeave:Connect(function() ob.BackgroundColor3,ob.TextColor3=Theme.Surface2,Theme.Text end)
+		BindCleanTap(ob, function()
+			cur = opt
+			st.Text = tostring(opt)
+			SetConfig(o.key,opt)
+			setOpen(false)
+			SafeCall(o.callback,opt)
+		end)
+	end
+
+	BindCleanTap(hb, function() setOpen(not open) end)
+	App.Refreshers[#App.Refreshers+1] = function()
+		cur = Config[o.key] or opts[1] or "-"
+		st.Text = tostring(cur)
+		setOpen(false)
+		SafeCall(o.callback,cur)
+	end
+	SafeDefer(o.callback,cur)
 end
 local function ColorPicker(p,o)
 	local row,tw = Panel(p,UDim2.new(1,0,0,82)), o.badge and -165 or -110; Register(row,o.title.." "..(o.desc or ""))
 	local t,d = Text(row,o.title,13.5,FNT.B,"Text"), Text(row,o.desc or "เลือกสีที่ต้องการใช้งาน",11,FNT.R,"Sub"); t.Position,t.Size,d.Position,d.Size=UDim2.fromOffset(18,10),UDim2.new(1,tw,0,18),UDim2.fromOffset(18,28),UDim2.new(1,tw,0,15); if o.badge then AttachBadge(row,o.badge,150) end
-	local prev = New("Frame",{Size=UDim2.fromOffset(58,22),Position=UDim2.new(1,-74,0,12),BackgroundColor3=HexToColor3(Config[o.key]),BorderSizePixel=0},row); Corner(prev,6); Stroke(prev,Theme.Text,1,0.5)
-	local sh = New("Frame",{Size=UDim2.new(1,-36,0,24),Position=UDim2.fromOffset(18,49),BackgroundTransparency=1},row); New("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder,VerticalAlignment=Enum.VerticalAlignment.Center},sh)
+	local prev = New("Frame",{Size=UDim2.fromOffset(58,22),Position=UDim2.new(1,-74,0,12),BackgroundColor3=HexToColor3(Config[o.key]),BorderSizePixel=0,Active=false},row); Corner(prev,6); Stroke(prev,Theme.Text,1,0.5)
+	local sh = New("Frame",{Size=UDim2.new(1,-36,0,24),Position=UDim2.fromOffset(18,49),BackgroundTransparency=1,Active=false},row); New("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder,VerticalAlignment=Enum.VerticalAlignment.Center},sh)
 	local btns = {}; local function upd() local cur=tostring(Config[o.key] or "FFFFFF"):upper(); prev.BackgroundColor3=HexToColor3(cur); for _, it in ipairs(btns) do local s=it.hex==cur; it.stroke.Color,it.stroke.Thickness,it.stroke.Transparency=s and Theme.Text or Theme.Stroke,s and 2 or 1,s and 0 or 0.4 end end
-	for _, sw in ipairs(ColorSwatches) do local b=New("TextButton",{Size=UDim2.fromOffset(22,22),BackgroundColor3=HexToColor3(sw.hex),BorderSizePixel=0,Text="",AutoButtonColor=false,LayoutOrder=Next(sh)},sh); Corner(b,6); btns[#btns+1]={stroke=Stroke(b,Theme.Stroke,1,0.4),hex=sw.hex}; b.MouseButton1Click:Connect(function() SetConfig(o.key,sw.hex); upd(); SafeCall(o.callback,sw.hex) end) end
+	for _, sw in ipairs(ColorSwatches) do
+		local b=New("TextButton",{Size=UDim2.fromOffset(22,22),BackgroundColor3=HexToColor3(sw.hex),BorderSizePixel=0,Text="",AutoButtonColor=false,Active=true,ZIndex=(row.ZIndex or 1)+2,LayoutOrder=Next(sh)},sh); Corner(b,6); btns[#btns+1]={stroke=Stroke(b,Theme.Stroke,1,0.4),hex=sw.hex}
+		BindCleanTap(b, function() SetConfig(o.key,sw.hex); upd(); SafeCall(o.callback,sw.hex) end)
+	end
 	upd(); App.Refreshers[#App.Refreshers+1]=function() upd(); SafeCall(o.callback,Config[o.key]) end
 end
 local MouseDisplayNames = {MouseButton1="คลิกซ้าย (MB1)",MouseButton2="คลิกขวา (MB2)",MouseButton3="คลิกกลาง (MB3)"}
 local function Keybind(p,o)
-	local fb,row = o.default or "Insert", Panel(p,UDim2.new(1,0,0,58),"TextButton"); HoverRow(row); Register(row,o.title.." "..(o.desc or "")); local tw=o.badge and -235 or -165
-	local t,d = Text(row,o.title,13.5,FNT.B,"Text"), Text(row,o.desc or "คลิกแล้วกดปุ่มที่ต้องการเพื่อเปลี่ยน",11.5,FNT.R,"Sub"); t.Position,t.Size,d.Position,d.Size=UDim2.fromOffset(18,10),UDim2.new(1,tw,0,18),UDim2.fromOffset(18,30),UDim2.new(1,tw,0,16); if o.badge then AttachBadge(row,o.badge,220) end
-	local kb = New("Frame",{Size=UDim2.fromOffset(132,28),Position=UDim2.new(1,-148,0.5,-14),BackgroundColor3=Theme.Surface2,BorderSizePixel=0},row); Corner(kb,7); local ks=Stroke(kb,Theme.Accent,1,0.4)
-	local kt = Text(kb,MouseDisplayNames[tostring(Config[o.key] or fb)] or tostring(Config[o.key] or fb),11,FNT.B,"Accent2",Enum.TextXAlignment.Center); kt.Size=UDim2.fromScale(1,1)
-	local lst,rdy,tk = false,false,0; local function upd() local raw=tostring(Config[o.key] or fb); kt.Text=lst and "กดปุ่ม / คลิกเมาส์..." or (MouseDisplayNames[raw] or raw); ks.Color=lst and Theme.Text or Theme.Accent end
-	row.MouseButton1Click:Connect(function() if not lst then lst,rdy,tk,App.BindingKey=true,false,tick(),true; upd() end end)
-	Track(UIS.InputEnded:Connect(function(i) if lst and not rdy and IsPointer(i) then rdy=true end end))
+	local fb,row = o.default or "Insert", Panel(p,UDim2.new(1,0,0,58),"TextButton"); row.ZIndex=6; HoverRow(row); Register(row,o.title.." "..(o.desc or "")); local tw=o.badge and -235 or -165
+	local t,d = Text(row,o.title,13.5,FNT.B,"Text"), Text(row,o.desc or "คลิกแล้วกดปุ่มที่ต้องการเพื่อเปลี่ยน",11.5,FNT.R,"Sub"); t.Position,t.Size,d.Position,d.Size=UDim2.fromOffset(18,10),UDim2.new(1,tw,0,18),UDim2.fromOffset(18,30),UDim2.new(1,tw,0,16); t.ZIndex,d.ZIndex=7,7; if o.badge then AttachBadge(row,o.badge,220) end
+	local kb = New("Frame",{Size=UDim2.fromOffset(132,28),Position=UDim2.new(1,-148,0.5,-14),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,Active=false,ZIndex=7},row); Corner(kb,7); local ks=Stroke(kb,Theme.Accent,1,0.4)
+	local kt = Text(kb,MouseDisplayNames[tostring(Config[o.key] or fb)] or tostring(Config[o.key] or fb),11,FNT.B,"Accent2",Enum.TextXAlignment.Center); kt.Size,kt.ZIndex=UDim2.fromScale(1,1),8
+	local lst,tk = false,0; local function upd() local raw=tostring(Config[o.key] or fb); kt.Text=lst and "กดปุ่ม..." or (MouseDisplayNames[raw] or raw); ks.Color=lst and Theme.Text or Theme.Accent end
+	BindCleanTap(row, function()
+		if not lst then lst,tk,App.BindingKey=true,tick(),true; upd()
+		elseif DeviceInfo.IsMobile then lst=false; task.defer(function() App.BindingKey=false end); upd() end
+	end)
 	Track(UIS.InputBegan:Connect(function(i)
-		if not lst or (not rdy and (tick()-tk)<0.2) then return end
-		if i.UserInputType==Enum.UserInputType.Keyboard then lst,rdy=false,false; task.defer(function() App.BindingKey=false end); if i.KeyCode~=Enum.KeyCode.Escape and i.KeyCode~=Enum.KeyCode.Unknown then SetConfig(o.key,i.KeyCode.Name); SafeCall(o.callback,i.KeyCode.Name) end; upd()
-		elseif o.allowMouse and i.UserInputType.Name:sub(1,11)=="MouseButton" then lst,rdy=false,false; task.defer(function() App.BindingKey=false end); SetConfig(o.key,i.UserInputType.Name); SafeCall(o.callback,i.UserInputType.Name); upd() end
-	end)); App.Refreshers[#App.Refreshers+1]=function() lst,rdy=false,false; upd() end
+		if not lst or (tick()-tk)<0.2 then return end
+		if i.UserInputType==Enum.UserInputType.Keyboard then lst=false; task.defer(function() App.BindingKey=false end); if i.KeyCode~=Enum.KeyCode.Escape and i.KeyCode~=Enum.KeyCode.Unknown then SetConfig(o.key,i.KeyCode.Name); SafeCall(o.callback,i.KeyCode.Name) end; upd()
+		elseif o.allowMouse and i.UserInputType.Name:sub(1,11)=="MouseButton" then lst=false; task.defer(function() App.BindingKey=false end); SetConfig(o.key,i.UserInputType.Name); SafeCall(o.callback,i.UserInputType.Name); upd() end
+	end)); App.Refreshers[#App.Refreshers+1]=function() lst=false; upd() end
 end
 local function InfoLabel(p,txt) local row=Panel(p,UDim2.new(1,0,0,36)); Register(row,txt); local l=Text(row,txt,11.5,FNT.M,"Sub"); l.Position,l.Size=UDim2.fromOffset(18,0),UDim2.new(1,-36,1,0); return row end
 
@@ -948,8 +1135,8 @@ end
 
 local SaveStates = {idle={"Auto Save",Theme.Accent},saving={"กำลังบันทึก...",RGB(240,190,60)},saved={"บันทึกแล้ว",RGB(70,200,120)},failed={"บันทึกไม่ได้",RGB(235,75,90)},unsupported={"ไม่รองรับไฟล์",RGB(235,75,90)}}
 local function StatusPill(p,w)
-	local pill = New("Frame",{Size=UDim2.fromOffset(w or 108,26),BackgroundColor3=Theme.Surface2,BorderSizePixel=0},p); Corner(pill,13); Stroke(pill,Theme.Stroke,1,0.3)
-	local dot = Corner(New("Frame",{Size=UDim2.fromOffset(8,8),Position=UDim2.new(0,11,0.5,-4),BackgroundColor3=Theme.Accent,BorderSizePixel=0},pill),4)
+	local pill = New("Frame",{Size=UDim2.fromOffset(w or 108,26),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,Active=false},p); Corner(pill,13); Stroke(pill,Theme.Stroke,1,0.3)
+	local dot = Corner(New("Frame",{Size=UDim2.fromOffset(8,8),Position=UDim2.new(0,11,0.5,-4),BackgroundColor3=Theme.Accent,BorderSizePixel=0,Active=false},pill),4)
 	local lbl = Text(pill,"Auto Save",10,FNT.M,"Sub"); lbl.Position,lbl.Size=UDim2.fromOffset(26,0),UDim2.new(1,-30,1,0)
 	SaveHooks[#SaveHooks+1] = function(s) local st=SaveStates[s]; lbl.Text,dot.BackgroundColor3=st[1],st[2] end; return pill
 end
@@ -965,7 +1152,7 @@ do
 	App.StatsBox = New("Frame",{Size=UDim2.fromOffset(162,30),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.045),BackgroundColor3=Theme.Bg,BorderSizePixel=0,BackgroundTransparency=0.04,Active=true},App.StatsGui); Corner(App.StatsBox,10); Stroke(App.StatsBox,Theme.Accent,1,0.55)
 	App.FpsLabel = Text(App.StatsBox,"",11,FNT.M,"Sub",Enum.TextXAlignment.Center); App.FpsLabel.RichText,App.FpsLabel.Size=true,UDim2.new(0.5,-1,1,0)
 	App.MsLabel = Text(App.StatsBox,"",11,FNT.M,"Sub",Enum.TextXAlignment.Center); App.MsLabel.RichText,App.MsLabel.Position,App.MsLabel.Size=true,UDim2.new(0.5,1,0,0),UDim2.new(0.5,-1,1,0)
-	New("Frame",{Size=UDim2.fromOffset(1,14),Position=UDim2.new(0.5,0,0.5,-7),BackgroundColor3=Theme.Stroke,BorderSizePixel=0},App.StatsBox); MakeDraggable(App.StatsBox,App.StatsBox,"StatsX","StatsY")
+	New("Frame",{Size=UDim2.fromOffset(1,14),Position=UDim2.new(0.5,0,0.5,-7),BackgroundColor3=Theme.Stroke,BorderSizePixel=0,Active=false},App.StatsBox); MakeDraggable(App.StatsBox,App.StatsBox,"StatsX","StatsY")
 	local fr,acc = 0,0; Track(RunService.Heartbeat:Connect(function(dt) fr+=1; acc+=dt; if acc>=1 then App.Metrics.fps=math.floor(fr/acc+0.5); fr,acc=0,0 end end))
 end
 
@@ -979,24 +1166,36 @@ do
 	HomeUI.HeroDate=Text(Hero,"",10,FNT.M,"Muted",Enum.TextXAlignment.Right); HomeUI.HeroDate.Position,HomeUI.HeroDate.Size=UDim2.new(0.5,0,0,52),UDim2.new(0.5,-20,0,16)
 
 	local MapImage, MapCard = "rbxthumb://type=GameIcon&id="..tostring(game.GameId).."&w=150&h=150", Panel(Home,UDim2.new(1,0,0,112)); MapCard.ClipsDescendants=true
-	Corner(New("ImageLabel",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Image=MapImage,ScaleType=Enum.ScaleType.Crop,ImageTransparency=0.88},MapCard),12)
-	local fade = New("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Theme.Surface,BorderSizePixel=0},MapCard); Corner(fade,12); New("UIGradient",{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0.1),NumberSequenceKeypoint.new(1,0.72)})},fade); Tint(MapCard)
-	local icon = New("ImageLabel",{Size=UDim2.fromOffset(80,80),Position=UDim2.fromOffset(16,16),BackgroundColor3=Theme.Button,BorderSizePixel=0,Image=MapImage,ScaleType=Enum.ScaleType.Crop},MapCard); Corner(icon,12); Stroke(icon,Theme.Accent,1.5,0.4)
+	Corner(New("ImageLabel",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Image=MapImage,ScaleType=Enum.ScaleType.Crop,ImageTransparency=0.88,Active=false},MapCard),12)
+	local fade = New("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Theme.Surface,BorderSizePixel=0,Active=false},MapCard); Corner(fade,12); New("UIGradient",{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0.1),NumberSequenceKeypoint.new(1,0.72)})},fade); Tint(MapCard)
+	local icon = New("ImageLabel",{Size=UDim2.fromOffset(80,80),Position=UDim2.fromOffset(16,16),BackgroundColor3=Theme.Button,BorderSizePixel=0,Image=MapImage,ScaleType=Enum.ScaleType.Crop,Active=false},MapCard); Corner(icon,12); Stroke(icon,Theme.Accent,1.5,0.4)
 	HomeUI.MapName=Text(MapCard,tostring(game.Name or "Unknown"),16,FNT.B,"Text"); HomeUI.MapName.Position,HomeUI.MapName.Size=UDim2.fromOffset(110,16),UDim2.new(1,-126,0,24)
 	HomeUI.MapBy=Text(MapCard,"กำลังโหลดข้อมูลแมพ...",11,FNT.R,"Muted"); HomeUI.MapBy.Position,HomeUI.MapBy.Size=UDim2.fromOffset(110,41),UDim2.new(1,-126,0,16)
-	local chips = New("Frame",{Size=UDim2.new(1,-126,0,24),Position=UDim2.fromOffset(110,70),BackgroundTransparency=1},MapCard); New("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder},chips)
-	local function chip(tx) local c=New("TextLabel",{Size=UDim2.fromOffset(0,24),AutomaticSize=Enum.AutomaticSize.X,BackgroundColor3=Theme.Surface2,TextColor3=Theme.Sub,BorderSizePixel=0,Text=tx,TextSize=10,Font=FNT.M,LayoutOrder=Next(chips)},chips); Corner(c,8); Stroke(c,Theme.Stroke,1,0.5); Pad(c,10,10,0,0); return c end
+	local chips = New("Frame",{Size=UDim2.new(1,-126,0,24),Position=UDim2.fromOffset(110,70),BackgroundTransparency=1,Active=false},MapCard); New("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder},chips)
+	local function chip(tx) local c=New("TextLabel",{Size=UDim2.fromOffset(0,24),AutomaticSize=Enum.AutomaticSize.X,BackgroundColor3=Theme.Surface2,TextColor3=Theme.Sub,BorderSizePixel=0,Text=tx,TextSize=10,Font=FNT.M,Active=false,LayoutOrder=Next(chips)},chips); Corner(c,8); Stroke(c,Theme.Stroke,1,0.5); Pad(c,10,10,0,0); return c end
 	chip("ID "..tostring(game.PlaceId)); HomeUI.ChipPlayers=chip("ผู้เล่น -/-"); chip("แพลตฟอร์ม "..DeviceInfo.Label)
-	task.spawn(function() pcall(function() local info=MarketplaceService:GetProductInfo(game.PlaceId); if info then if info.Name and info.Name~="" then HomeUI.MapName.Text=tostring(info.Name); if App.BrandSub then App.BrandSub.Text=tostring(info.Name) end end; HomeUI.MapBy.Text=info.Creator and info.Creator.Name and ("โดย "..tostring(info.Creator.Name)) or "" end end) end)
+	task.spawn(function()
+		pcall(function()
+			local fn = MarketplaceService.GetProductInfoAsync or MarketplaceService.GetProductInfo
+			local info = fn(MarketplaceService, game.PlaceId)
+			if info then
+				if info.Name and info.Name ~= "" then
+					HomeUI.MapName.Text = tostring(info.Name)
+					if App.BrandSub then App.BrandSub.Text = tostring(info.Name) end
+				end
+				HomeUI.MapBy.Text = info.Creator and info.Creator.Name and ("โดย " .. tostring(info.Creator.Name)) or ""
+			end
+		end)
+	end)
 
-	local Grid = New("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,LayoutOrder=Next(Home)},Home); New("UIGridLayout",{CellSize=UDim2.new(0.5,-5,0,62),CellPadding=UDim2.fromOffset(10,10),SortOrder=Enum.SortOrder.LayoutOrder},Grid)
-	local function stat(lbl) local c=Panel(Grid); Corner(New("Frame",{Size=UDim2.fromOffset(3,18),Position=UDim2.fromOffset(0,12),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1)},c),2); GoldGrad(c:FindFirstChildOfClass("Frame"),90); local l,v=Text(c,lbl,10,FNT.M,"Muted"),Text(c,"-",14,FNT.B,"Text"); l.Position,l.Size,v.Position,v.Size=UDim2.fromOffset(16,11),UDim2.new(1,-30,0,14),UDim2.fromOffset(16,30),UDim2.new(1,-30,0,22); return v end
+	local Grid = New("Frame",{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,Active=false,LayoutOrder=Next(Home)},Home); New("UIGridLayout",{CellSize=UDim2.new(0.5,-5,0,62),CellPadding=UDim2.fromOffset(10,10),SortOrder=Enum.SortOrder.LayoutOrder},Grid)
+	local function stat(lbl) local c=Panel(Grid); Corner(New("Frame",{Size=UDim2.fromOffset(3,18),Position=UDim2.fromOffset(0,12),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),Active=false},c),2); GoldGrad(c:FindFirstChildOfClass("Frame"),90); local l,v=Text(c,lbl,10,FNT.M,"Muted"),Text(c,"-",14,FNT.B,"Text"); l.Position,l.Size,v.Position,v.Size=UDim2.fromOffset(16,11),UDim2.new(1,-30,0,14),UDim2.fromOffset(16,30),UDim2.new(1,-30,0,22); return v end
 	HomeUI.StatPlayer,HomeUI.StatTime,HomeUI.StatFps,HomeUI.StatPing = stat("ผู้เล่น"), stat("เวลาในเซิร์ฟ"), stat("FPS"), stat("Ping")
 	local PerfCard = Panel(Home,UDim2.new(1,0,0,116)); Tint(PerfCard)
 	local pt = Text(PerfCard,"ประสิทธิภาพ (FPS)",12,FNT.B,"Text"); pt.Position,pt.Size=UDim2.fromOffset(18,12),UDim2.new(0.5,0,0,18)
 	HomeUI.PerfAvg = Text(PerfCard,"",11,FNT.M,"Sub",Enum.TextXAlignment.Right); HomeUI.PerfAvg.Position,HomeUI.PerfAvg.Size=UDim2.new(0.5,0,0,12),UDim2.new(0.5,-18,0,18)
-	local bars = New("Frame",{Size=UDim2.new(1,-36,0,64),Position=UDim2.fromOffset(18,38),BackgroundTransparency=1},PerfCard)
-	for i = 1, 24 do local b=New("Frame",{Size=UDim2.new(1/24,-2,0,2),AnchorPoint=Vector2.new(0,1),Position=UDim2.new((i-1)/24,1,1,0),BorderSizePixel=0,BackgroundTransparency=1},bars); Corner(b,2); HomeUI.PerfBar[i],HomeUI.PerfHist[i]=b,0 end
+	local bars = New("Frame",{Size=UDim2.new(1,-36,0,64),Position=UDim2.fromOffset(18,38),BackgroundTransparency=1,Active=false},PerfCard)
+	for i = 1, 24 do local b=New("Frame",{Size=UDim2.new(1/24,-2,0,2),AnchorPoint=Vector2.new(0,1),Position=UDim2.new((i-1)/24,1,1,0),BorderSizePixel=0,BackgroundTransparency=1,Active=false},bars); Corner(b,2); HomeUI.PerfBar[i],HomeUI.PerfHist[i]=b,0 end
 end
 local function RefreshHome()
 	if not HomeUI.HeroSub then return end; local hr=tonumber(os.date("%H")) or 12
@@ -1044,7 +1243,7 @@ do
 	Dropdown(P,{key="CrosshairStyle",title="รูปแบบเป้า",desc="เลือกสไตล์",options={"กากบาท (Cross)","กากบาท + จุด (Cross + Dot)","จุด (Dot)","วงกลม (Circle)","ตัว T (T-Shape)"},callback=RebuildCrosshair})
 	Slider(P,{key="CrosshairSize",title="ขนาดเป้า",desc="4 - 40 px",min=4,max=40,step=1,suffix=" px",callback=RebuildCrosshair}); ColorPicker(P,{key="CrosshairColor",title="สีเป้า",desc="เลือกสี",callback=RebuildCrosshair})
 	Section(P,"AIMBOT (Mobile)")
-	Toggle(P,{key="MobileAimbot",title="เปิดใช้งาน Aimbot",desc=DeviceInfo.IsMobile and "ล็อคเป้าสำหรับทัชสกรีน" or ("ใช้ได้เฉพาะมือถือ (เครื่องนี้: "..DeviceInfo.Label..")"),badge="risk",check=function() return DeviceInfo.IsMobile and workspace.CurrentCamera~=nil end,canToggle=function(n) if n and not DeviceInfo.IsMobile then Toast("ฟังก์ชันนี้ใช้ได้เฉพาะมือถือ (Mobile)"); return false end; return true end,callback=function(v) if v and not DeviceInfo.IsMobile then SetConfig("MobileAimbot",false); App.MobileLocked=false; RefreshMobileBtnVisual(); return end; if not v then App.MobileLocked=false end; RefreshMobileBtnVisual() end})
+	Toggle(P,{key="MobileAimbot",title="เปิดใช้งาน Aimbot",desc="ล็อคเป้าสำหรับทัชสกรีน",badge="risk",check=function() return workspace.CurrentCamera~=nil end,callback=function(v) if not v then App.MobileLocked=false end; RefreshMobileBtnVisual() end})
 	Toggle(P,{key="MobileADSLock",title="เล็งเพื่อล็อคหัว",desc="ล็อคเมื่อซูม/เล็ง",check=MobOn}); Toggle(P,{key="MobileLockBtn",title="แสดงปุ่มล็อคลอย",desc="ลากย้ายได้",check=function() return MobOn() and Config.MobileBtnMode~="ล็อคอัตโนมัติ (Auto)" end,callback=RefreshMobileBtnVisual})
 	Dropdown(P,{key="MobileBtnMode",title="โหมดปุ่มมือถือ",desc="Hold / Toggle / Auto",options={"กดค้าง (Hold)","กดเปิด/ปิด (Toggle)","ล็อคอัตโนมัติ (Auto)"},callback=function() App.MobileLocked=false; RefreshMobileBtnVisual() end}); Slider(P,{key="MobileBtnSize",title="ขนาดปุ่มมือถือ",desc="45 - 110 px",min=45,max=110,step=5,suffix=" px",callback=RefreshMobileBtnVisual})
 end
@@ -1069,7 +1268,7 @@ do
 	local EX = {flags=App.ExtraFlags,lastMed=0,lastPitch=nil,lastAfk=0,pickupInitDone=false,keyMap={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six},medWords={"ยา","ปฐมพยาบาล","ผ้าพัน","เข็ม","มอร์ฟีน","bandage","medkit","medic","syringe","morphine","painkiller","antibiotic","heal","firstaid","salve","antidote","vitamin"}}
 	local function HudSlots() local out,q={},PlayerGui:FindFirstChild("WarZGameplayHUD") and PlayerGui.WarZGameplayHUD:FindFirstChild("Quickslots"); if not q then return out end; for i=1,6 do local s=q:FindFirstChild("Slot"..i); local nm,qty=s and s:FindFirstChild("ItemName"),s and s:FindFirstChild("Quantity"); if nm and nm.Text~="" then local l,m=nm.Text:lower(),false; for _, w in ipairs(EX.medWords) do if l:find(w,1,true) then m=true; break end end; out[i]={qty=qty and tonumber(qty.Text) or 0,med=m} end end; return out end
 	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.AutoMed and (not DeviceInfo.IsMobile) and not Guard.PanicActive then pcall(function() local h=LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"); if h and h.Health>0 and h.Health<=EX.flags.HealAt and (os.clock()-EX.lastMed)>=EX.flags.MedDelay then local slots=HudSlots(); local tot,best,bq=0,nil,-1; for i, s in pairs(slots) do if s.med then tot+=s.qty; if s.qty>bq then best,bq=i,s.qty end end end; if tot>EX.flags.Keep and best and EX.keyMap[best] then SafeKeyPress(EX.keyMap[best],true); task.wait(0.05); SafeKeyPress(EX.keyMap[best],false); EX.lastMed=os.clock() end end end) end; task.wait(0.25) end end)
-	App.ExtraConns[#App.ExtraConns+1] = RunService.RenderStepped:Connect(function() if App.Destroyed or Env.ZYROX_UNLOADED or not EX.flags.Recoil or Guard.PanicActive then EX.lastPitch=nil; return end; local cam=workspace.CurrentCamera; if not cam then return end; local cf=cam.CFrame; local p=math.asin(math.clamp(cf.LookVector.Y,-1,1)); if EX.lastPitch then local d=p-EX.lastPitch; if d>0.0006 then local c=d*(EX.flags.RecoilStrength/100); cam.CFrame=cf*CFrame.Angles(-c,0,0); p-=c end end; EX.lastPitch=p end)
+	App.ExtraConns[#App.ExtraConns+1] = RunService.RenderStepped:Connect(function() if App.Destroyed or Env.ZYROX_UNLOADED or not EX.flags.Recoil or Guard.PanicActive then EX.lastPitch=nil; return end; local cam=workspace.CurrentCamera; if not cam then return end; local cf=cam.CFrame; local p=math.asin(math.clamp(cf.LookVector.Y,-1,1)); if EX.lastPitch then local d=p-EX.lastPitch; if d>0.0006 then local c=d*((EX.flags.RecoilStrength or 0)/100); cam.CFrame=cf*CFrame.Angles(-c,0,0); p-=c end end; EX.lastPitch=p end)
 	local function EnsurePickupModules() if EX.pickupInitDone then return end; EX.pickupInitDone=true; pcall(function() local m=ReplicatedStorage:FindFirstChild("WarZSession") and ReplicatedStorage.WarZSession:FindFirstChild("PickupTargetResolver"); local PTR=(m and m:IsA("ModuleScript")) and require(m) or nil; if type(PTR)=="table" then PTR.ScanSeconds,PTR.AimPaddingPixels=0.01,260 end end) end
 	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.FastPick and not Guard.PanicActive then EnsurePickupModules(); pcall(function() local r,d=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart"),workspace:FindFirstChild("WarZWorldDrops"); if r and d and firetouchinterest then local rad,rp=EX.flags.PickRange or 40,r.Position; for _, x in ipairs(d:GetChildren()) do local pp=x:FindFirstChild("PickupPoint"); if pp and pp:IsA("BasePart") and math.abs(pp.Position.X-rp.X)<=rad and math.abs(pp.Position.Z-rp.Z)<=rad and (pp.Position-rp).Magnitude<=rad then firetouchinterest(r,pp,0); firetouchinterest(r,pp,1) end end end end) end; task.wait(math.clamp(EX.flags.PickSpeed or 0.12,0.15,1)) end end)
 	App.ExtraConns[#App.ExtraConns+1] = LocalPlayer.Idled:Connect(function() if App.Destroyed or Env.ZYROX_UNLOADED or not Config.AntiAFK then return end; local now=os.clock(); if (now-EX.lastAfk)>=10 then EX.lastAfk=now; pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end end)
@@ -1102,21 +1301,52 @@ do
 	Section(P,"Config & ความปลอดภัย"); local cfg=Panel(P,UDim2.new(1,0,0,62))
 	local ct,cd = Text(cfg,"บันทึกอัตโนมัติ",13,FNT.M,"Text"), Text(cfg,writefile and CONFIG_FILE or "ไม่รองรับไฟล์",10,FNT.R,"Muted"); ct.Position,ct.Size,cd.Position,cd.Size=UDim2.fromOffset(16,11),UDim2.new(1,-140,0,20),UDim2.fromOffset(16,33),UDim2.new(1,-140,0,18)
 	local cp = StatusPill(cfg,108); cp.AnchorPoint,cp.Position=Vector2.new(1,0.5),UDim2.new(1,-14,0.5,0)
-	local reset,rArm = Panel(P,UDim2.new(1,0,0,50),"TextButton"), false; HoverRow(reset); local rl=Text(reset,"รีเซ็ตการตั้งค่าทั้งหมด",12,FNT.M,"Sub"); rl.Position,rl.Size=UDim2.fromOffset(16,0),UDim2.new(1,-32,1,0)
-	reset.MouseButton1Click:Connect(function()
-		if not rArm then rArm=true; rl.Text,rl.TextColor3="กดอีกครั้งเพื่อยืนยันการรีเซ็ต",Theme.Accent2; task.delay(3,function() if rArm and rl.Parent then rArm,rl.Text,rl.TextColor3=false,"รีเซ็ตการตั้งค่าทั้งหมด",Theme.Sub end end); return end
-		rArm,rl.Text,rl.TextColor3=false,"รีเซ็ตการตั้งค่าทั้งหมด",Theme.Sub; for k, v in pairs(Defaults) do Config[k]=v end; App.MobileLocked,App.Collapsed=false,{}; EnforceDeviceRules()
-		for _, secs in pairs(App.SectionsByPage) do for _, sec in ipairs(secs) do sec.collapsed=false; sec.refresh(true) end end; for _, fn in ipairs(App.Refreshers) do pcall(fn) end
+	local reset,rArmedUntil = Panel(P,UDim2.new(1,0,0,50),"TextButton"), 0; reset.ZIndex=10; HoverRow(reset)
+	local rl=Text(reset,"รีเซ็ตการตั้งค่าทั้งหมด",12,FNT.M,"Sub"); rl.Position,rl.Size,rl.ZIndex=UDim2.fromOffset(16,0),UDim2.new(1,-32,1,0),11
+	BindCleanTap(reset, function()
+		local now = os.clock()
+		if now > rArmedUntil then
+			rArmedUntil = now + 3
+			rl.Text,rl.TextColor3="กดอีกครั้งเพื่อยืนยันการรีเซ็ต",Theme.Accent2
+			Toast("กดอีกครั้งใน 3 วิเพื่อยืนยันการรีเซ็ต")
+			task.delay(3,function() if os.clock() >= rArmedUntil and rl.Parent then rArmedUntil=0; rl.Text,rl.TextColor3="รีเซ็ตการตั้งค่าทั้งหมด",Theme.Sub end end)
+			return
+		end
+		isResettingConfig = true
+		rArmedUntil=0; rl.Text,rl.TextColor3="รีเซ็ตการตั้งค่าทั้งหมด",Theme.Sub
+		for k, v in pairs(Defaults) do Config[k]=v end
+		App.MobileLocked,App.Collapsed,App.CurrentTarget,App.LockedTarget,App.CurrentFarmTarget=false,{},nil,nil,nil
+		pcall(SetCatalogPatch, false)
+		SyncExtraFlags()
+		App.ExtraFlags.CatalogPatch = false
+		EnforceDeviceRules()
+		for _, secs in pairs(App.SectionsByPage) do for _, sec in ipairs(secs) do sec.collapsed=false; sec.refresh(true) end end
+		for _, fn in ipairs(App.Refreshers) do pcall(fn) end
 		lastFovRadius=Config.AimFOV; if App.FovCircle then App.FovCircle.Size=UDim2.fromOffset(Config.AimFOV*2,Config.AimFOV*2) end; if App.FovStroke then App.FovStroke.Color=HexToColor3(Config.FOVColor,Theme.Accent) end
-		RebuildCrosshair(); if App.MobileBtn then App.MobileBtn.Position=UDim2.fromScale(Config.MobileBtnX,Config.MobileBtnY) end; RefreshMobileBtnVisual(); lastStreamRoot=nil; ApplyStreamproof(Config.Streamproof)
-		if App.Main then Tween(App.Main,0.25,{Position=UDim2.fromScale(Config.WindowX,Config.WindowY)}) end; ApplyScale(true)
+		RebuildCrosshair(); if App.MobileBtn then App.MobileBtn.Position=UDim2.fromScale(Config.MobileBtnX,Config.MobileBtnY) end; RefreshMobileBtnVisual(); ApplyStreamproof(Config.Streamproof)
+		if App.Main then local s = ViewSize(); local cx, cy = ClampCenterToScreen(Config.WindowX * s.X, Config.WindowY * s.Y, App.Main); Tween(App.Main,0.25,{Position=UDim2.fromOffset(cx,cy)}) end; ApplyScale(true)
 		if App.FloatApplyPosition then App.FloatApplyPosition() end; if App.StatsBox then App.StatsBox.Position=UDim2.fromScale(Config.StatsX,Config.StatsY) end; if App.StatsGui then App.StatsGui.Enabled=(not Guard.PanicActive) and Config.StatsVisible end
-		ApplyFPSCap(Config.FPSCap); ApplyMoveMods(); ApplyFastReload(); SelectTab(Config.LastTab); SaveConfig(true); Toast("รีเซ็ตการตั้งค่าแล้ว")
+		ApplyBoostFPS("Default")
+		ApplyFPSCap(Config.FPSCap); ApplyMoveMods(); ApplyFastReload()
+		Config.LastTab = "Home"
+		SelectTab("Home")
+		isResettingConfig = false
+		SaveConfig(true); Toast("รีเซ็ตการตั้งค่าแล้ว")
 	end)
-	local dest,dArm = Panel(P,UDim2.new(1,0,0,54),"TextButton"), false; HoverRow(dest); local ds=dest:FindFirstChildOfClass("UIStroke"); if ds then ds.Color,ds.Transparency=RGB(235,75,90),0.55 end
-	local dt,dd = Text(dest,"ทำลายสคริปต์ทั้งหมด",13,FNT.B,RGB(245,95,110)), Text(dest,"หยุดการทำงานทั้งหมดทันที",11,FNT.R,"Muted"); dt.Position,dt.Size,dd.Position,dd.Size=UDim2.fromOffset(18,9),UDim2.new(1,-110,0,18),UDim2.fromOffset(18,28),UDim2.new(1,-110,0,16)
-	local db = New("TextLabel",{Size=UDim2.fromOffset(74,24),Position=UDim2.new(1,-90,0.5,-12),BackgroundColor3=RGB(235,75,90),BackgroundTransparency=0.85,Text="DESTROY",TextColor3=RGB(255,115,125),Font=FNT.B,TextSize=10,BorderSizePixel=0},dest); Corner(db,7); Stroke(db,RGB(235,75,90),1,0.45)
-	dest.MouseButton1Click:Connect(function() if not dArm then dArm=true; dt.Text,db.Text,db.BackgroundTransparency,db.TextColor3="กดอีกครั้งเพื่อยืนยันการทำลายสคริปต์!","CONFIRM",0.2,Color3.new(1,1,1); task.delay(3,function() if dArm and dest.Parent then dArm,dt.Text,db.Text,db.BackgroundTransparency,db.TextColor3=false,"ทำลายสคริปต์ทั้งหมด","DESTROY",0.85,RGB(255,115,125) end end); return end; UnloadScript() end)
+	local dest,dArmedUntil = Panel(P,UDim2.new(1,0,0,54),"TextButton"), 0; dest.ZIndex=10; HoverRow(dest); local ds=dest:FindFirstChildOfClass("UIStroke"); if ds then ds.Color,ds.Transparency=RGB(235,75,90),0.55 end
+	local dt,dd = Text(dest,"ทำลายสคริปต์ทั้งหมด",13,FNT.B,RGB(245,95,110)), Text(dest,"หยุดการทำงานทั้งหมดทันที",11,FNT.R,"Muted"); dt.Position,dt.Size,dt.ZIndex,dd.Position,dd.Size,dd.ZIndex=UDim2.fromOffset(18,9),UDim2.new(1,-110,0,18),11,UDim2.fromOffset(18,28),UDim2.new(1,-110,0,16),11
+	local db = New("TextLabel",{Size=UDim2.fromOffset(74,24),Position=UDim2.new(1,-90,0.5,-12),BackgroundColor3=RGB(235,75,90),BackgroundTransparency=0.85,Text="DESTROY",TextColor3=RGB(255,115,125),Font=FNT.B,TextSize=10,BorderSizePixel=0,Active=false,ZIndex=11},dest); Corner(db,7); Stroke(db,RGB(235,75,90),1,0.45)
+	BindCleanTap(dest, function()
+		local now = os.clock()
+		if now > dArmedUntil then
+			dArmedUntil = now + 3
+			dt.Text,db.Text,db.BackgroundTransparency,db.TextColor3="กดอีกครั้งเพื่อยืนยันการทำลายสคริปต์!","CONFIRM",0.2,Color3.new(1,1,1)
+			Toast("กดอีกครั้งใน 3 วิเพื่อยืนยันการทำลายสคริปต์")
+			task.delay(3,function() if os.clock() >= dArmedUntil and dest.Parent then dArmedUntil=0; dt.Text,db.Text,db.BackgroundTransparency,db.TextColor3="ทำลายสคริปต์ทั้งหมด","DESTROY",0.85,RGB(255,115,125) end end)
+			return
+		end
+		UnloadScript()
+	end)
 end
 
 CatGroup("เมนูหลัก"); Category("หน้าหลัก","Home","grid"); Category("Aimbot","Aimbot","target"); Category("PVP","PVP","target"); Category("ESP","Functions","sliders"); Category("Farm","Farm","bolt"); Category("ฟังก์ชันเสริม","Extra","plusbox")
@@ -1127,7 +1357,7 @@ do
 	App.Float = New("Frame",{Size=UDim2.fromOffset(50,50),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.04,0.25),BackgroundTransparency=1,Active=true},App.ToggleGui)
 	local ZS = New("TextButton",{Size=UDim2.fromScale(1,1),BackgroundColor3=Theme.Bg,Text="Z",Font=FNT.B,TextSize=24,TextColor3=Color3.new(1,1,1),BorderSizePixel=0,AutoButtonColor=false,Active=true},App.Float); Corner(ZS,14); GoldGrad(ZS,35)
 	New("UIGradient",{Rotation=45,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Theme.Accent),ColorSequenceKeypoint.new(0.5,Theme.Accent2),ColorSequenceKeypoint.new(1,Theme.AccentDeep)})},Stroke(ZS,Color3.new(1,1,1),2,0.05))
-	App.FloatApplyPosition = function() App.Float.Position=UDim2.fromScale(Config.FloatX,Config.FloatY) end
+	App.FloatApplyPosition = function() local s = ViewSize(); local cx, cy = ClampCenterToScreen((Config.FloatX or 0.04) * s.X, (Config.FloatY or 0.25) * s.Y, App.Float); App.Float.Position=UDim2.fromOffset(cx,cy) end
 	MakeDraggable(ZS,App.Float,"FloatX","FloatY",function() if not Guard.PanicActive then SetWindow(not Config.WindowVisible) end end,{threshold=10})
 end
 
@@ -1152,10 +1382,10 @@ Defaults = {
 	MobileAimbot=false, MobileADSLock=false, MobileLockBtn=false, MobileBtnMode="กดค้าง (Hold)", MobileBtnSize=68, MobileBtnX=0.84, MobileBtnY=0.52,
 	ESPPlayers=true, ESPName=true, ESPHealth=true, ESPDist=true, ESPHighlight=true, ESPScale=0.72, PlayerDist=800, PlayerColor="FF5A5A", HighlightColor="FF5A5A", WallCheckColor=true, WallHighlightColor="B464FF",
 	ESPItems=true, ItemDist=300, ItemColor="FFD250", ToggleKey="Insert", StatsVisible=true, UIScalePercent=100, ActiveProfile="Default", LastTab="Home", WindowVisible=true, Maximized=false, CollapsedSections="",
-	WindowX=0.5, WindowY=0.5, FloatX=0.04, FloatY=0.25, StatsX=0.5, StatsY=0.045,
+	WindowX=0.5, WindowY=0.52, FloatX=0.04, FloatY=0.25, StatsX=0.5, StatsY=0.045,
 }
 ClampRanges = {
-	WindowX={0.15,0.85}, WindowY={0.15,0.85}, FloatX={0.02,0.98}, FloatY={0.02,0.98}, StatsX={0.02,0.98}, StatsY={0.02,0.98},
+	WindowX={0.12,0.88}, WindowY={0.18,0.84}, FloatX={0.02,0.98}, FloatY={0.05,0.95}, StatsX={0.02,0.98}, StatsY={0.02,0.16},
 	MobileBtnX={0.02,0.98}, MobileBtnY={0.02,0.98}, UIScalePercent={60,120}, ESPScale={0.5,1.2}, MoveSpeed={16,28}, JumpPowerVal={50,75},
 	ReloadSpeed={1.0,1.5}, PlayerDist={50,3000}, ItemDist={50,1000}, AimFOV={15,300}, AimSmooth={0,1}, AimMaxDist={50,3000},
 	AimOffsetX={-3,3}, AimOffsetY={-3,3}, MobileBtnSize={45,110}, CrosshairSize={4,40}, ZombieDist={50,2500}, FarmFOV={20,400}, FarmMaxDist={50,2500},
@@ -1182,13 +1412,25 @@ end
 
 for k, v in pairs(Defaults) do Config[k] = v end
 LoadedFromFile = LoadProfileFile(CONFIG_FILE)
-if Config.ActiveProfile and Config.ActiveProfile ~= "Default" then
-	LoadProfileFile(ProfilePath(Config.ActiveProfile))
-end
+if Config.ActiveProfile and Config.ActiveProfile ~= "Default" then LoadProfileFile(ProfilePath(Config.ActiveProfile)) end
 for k, r in pairs(ClampRanges) do Config[k] = math.clamp(tonumber(Config[k]) or Defaults[k], r[1], r[2]) end
 Config.FPSCap = NormalizeCap(Config.FPSCap)
 
-EnforceDeviceRules = function() if not DeviceInfo.IsMobile then if Config.MobileAimbot then Config.MobileAimbot=false end; App.MobileLocked=false; if App.MobileGui then App.MobileGui.Enabled=false end end end
+SyncExtraFlags = function()
+	App.ExtraFlags.AutoMed = Config.AutoMed
+	App.ExtraFlags.Keep = Config.MedKeep
+	App.ExtraFlags.HealAt = Config.HealAt
+	App.ExtraFlags.MedDelay = Config.MedDelay
+	App.ExtraFlags.Recoil = Config.Recoil
+	App.ExtraFlags.RecoilStrength = Config.RecoilStrength
+	App.ExtraFlags.Spread = Config.Spread
+	App.ExtraFlags.SpreadStrength = Config.SpreadStrength
+	App.ExtraFlags.FastPick = Config.FastPick
+	App.ExtraFlags.PickRange = Config.PickRange
+	App.ExtraFlags.PickSpeed = Config.PickSpeed
+end
+
+EnforceDeviceRules = function() if not DeviceInfo.IsMobile then App.MobileLocked=false; if App.MobileGui then App.MobileGui.Enabled=false end end end
 SaveConfig = function(instant)
 	SaveToken+=1; local tok=SaveToken; FireSave("saving")
 	local targetPath = ProfilePath(Config.ActiveProfile)
@@ -1200,41 +1442,36 @@ end
 SetConfig = function(k,v,skip) if Config[k]~=v then Config[k]=v; if not skip then SaveConfig() end end end
 
 SwitchProfile = function(name)
+	if isResettingConfig then return end
 	Config.ActiveProfile = tostring(name or "Default")
 	local loaded = LoadProfileFile(ProfilePath(Config.ActiveProfile))
 	if not loaded then
 		for k, v in pairs(Defaults) do if k ~= "ActiveProfile" then Config[k] = v end end
-		if Config.ActiveProfile == "Farm" then
-			Config.FarmZombieSilent, Config.FarmBossSilent, Config.ESPZombies = true, true, true
-		elseif Config.ActiveProfile == "Legit" then
-			Config.SilentAim, Config.PVPSilentAim, Config.FarmZombieSilent, Config.FarmBossSilent = false, false, false, false
-		end
+		if Config.ActiveProfile == "Farm" then Config.FarmZombieSilent, Config.FarmBossSilent, Config.ESPZombies = true, true, true
+		elseif Config.ActiveProfile == "Legit" then Config.SilentAim, Config.PVPSilentAim, Config.FarmZombieSilent, Config.FarmBossSilent = false, false, false, false end
 	end
 	for k, r in pairs(ClampRanges) do Config[k] = math.clamp(tonumber(Config[k]) or Defaults[k], r[1], r[2]) end
-	EnforceDeviceRules()
+	SyncExtraFlags(); EnforceDeviceRules()
 	for _, fn in ipairs(App.Refreshers) do pcall(fn) end
-	lastStreamRoot = nil; ApplyStreamproof(Config.Streamproof); RebuildCrosshair(); RefreshMobileBtnVisual(); ApplyFPSCap(Config.FPSCap); ApplyMoveMods(); ApplyFastReload()
+	ApplyStreamproof(Config.Streamproof); RebuildCrosshair(); RefreshMobileBtnVisual(); ApplyFPSCap(Config.FPSCap); ApplyMoveMods(); ApplyFastReload()
 	SaveConfig(true); Toast("สลับโปรไฟล์: " .. Config.ActiveProfile)
 end
 
-App.ExtraFlags = ({
-	AutoMed=Config.AutoMed, Keep=Config.MedKeep, HealAt=Config.HealAt, MedDelay=Config.MedDelay,
-	Recoil=Config.Recoil, RecoilStrength=Config.RecoilStrength, Spread=Config.Spread, SpreadStrength=Config.SpreadStrength,
-	FastPick=Config.FastPick, PickRange=Config.PickRange, PickSpeed=Config.PickSpeed,
-} :: { [string]: any })
+SyncExtraFlags()
 for id in string.gmatch(Config.CollapsedSections or "", "[^|]+") do App.Collapsed[id] = true end
 ApplyErrorLogGuard()
 
 local function SafeFn(fn, ...)
-	if type(fn) == "function" then
-		return pcall(fn, ...)
-	end
+	if type(fn) == "function" then return pcall(fn, ...) end
 	return false, nil
 end
 EnforceDeviceRules(); Env[SESSION_SLOT] = UnloadScript
-if App.Main then App.Main.Position=UDim2.fromScale(Config.WindowX,Config.WindowY) end
-if App.Float then App.Float.Position=UDim2.fromScale(Config.FloatX,Config.FloatY) end
-if App.StatsBox then App.StatsBox.Position=UDim2.fromScale(Config.StatsX,Config.StatsY) end
+do
+	local s = ViewSize()
+	if App.Main then local cx, cy = ClampCenterToScreen(Config.WindowX * s.X, Config.WindowY * s.Y, App.Main); App.Main.Position=UDim2.fromOffset(cx,cy) end
+	if App.Float then local cx, cy = ClampCenterToScreen(Config.FloatX * s.X, Config.FloatY * s.Y, App.Float); App.Float.Position=UDim2.fromOffset(cx,cy) end
+	if App.StatsBox then local cx, cy = ClampCenterToScreen(Config.StatsX * s.X, Config.StatsY * s.Y, App.StatsBox); App.StatsBox.Position=UDim2.fromOffset(cx,cy) end
+end
 if App.MobileBtn then App.MobileBtn.Position,App.MobileBtn.Size=UDim2.fromScale(Config.MobileBtnX,Config.MobileBtnY),UDim2.fromOffset(Config.MobileBtnSize,Config.MobileBtnSize) end
 if App.FovCircle then App.FovCircle.Size=UDim2.fromOffset(Config.AimFOV*2,Config.AimFOV*2) end
 if App.FovStroke then App.FovStroke.Color=HexToColor3(Config.FOVColor,Theme.Accent) end
