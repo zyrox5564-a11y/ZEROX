@@ -1,5 +1,5 @@
 --!nocheck
--- ZYROX SHOP UI (Full Complete + NoCheck Types + Full Anti-Ban + SafeMode + C-Stack Guard + MinimizeBtn [-])
+-- ZYROX SHOP UI (Mobile Input Guard + SafeFn Fix + Full Anti-Ban + SafeMode + C-Stack Guard + MinimizeBtn [-])
 local Players, UIS, TweenService, HttpService = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("TweenService"), game:GetService("HttpService")
 local MarketplaceService, RunService, StatsService = game:GetService("MarketplaceService"), game:GetService("RunService"), game:GetService("Stats")
 local ReplicatedStorage, Lighting, VirtualUser, VIM = game:GetService("ReplicatedStorage"), game:GetService("Lighting"), game:GetService("VirtualUser"), game:GetService("VirtualInputManager")
@@ -31,11 +31,22 @@ end
 local TEMP_FILES = { GenSessionId("tex_") .. ".dat", GenSessionId("cache_") .. ".tmp" }
 
 local DeviceInfo = (function()
-	local t, k, m, c = false, false, false, false
-	pcall(function() t, k, m = UIS.TouchEnabled == true, UIS.KeyboardEnabled == true, UIS.MouseEnabled == true end)
-	pcall(function() c = GuiService:IsTenFootInterface() == true end)
-	local mob = t and (not c) and (not (k and m))
-	return { IsMobile = mob, Label = mob and "Mobile" or (c and "Console" or "PC") }
+	local touch, keyboard, mouse, console = false, false, false, false
+	pcall(function()
+		touch = UIS.TouchEnabled == true
+		keyboard = UIS.KeyboardEnabled == true
+		mouse = UIS.MouseEnabled == true
+	end)
+	pcall(function() console = GuiService:IsTenFootInterface() == true end)
+	-- ให้ความสำคัญกับ TouchEnabled บนมือถือ แม้ตัวรันหรือเกมจะรายงาน mouse/keyboard เป็น true
+	local isMobile = touch and (not console)
+	local label = isMobile and "Mobile" or (console and "Console" or "PC")
+	return {
+		IsMobile = isMobile,
+		HasKeyboard = (not isMobile) and keyboard,
+		HasMouse = (not isMobile) and mouse,
+		Label = label,
+	}
 end)()
 
 local Config: { [string]: any } = {
@@ -88,6 +99,21 @@ local App = {
 	playerEntries={}, itemEntries={}, zombieEntries={}, highlights={}, Metrics={fps=60,ping=0}, ExtraRunning=true,
 	FpsOrig={captured=false,lighting={},terrain={},effects={},parts={},textures={}}, ExtraFlags=({} :: { [string]: any }),
 }
+
+local function CanSendDesktopInput()
+	return (not DeviceInfo.IsMobile) and (not Guard.PanicActive) and (not App.Destroyed) and (not unloadingLock)
+end
+local function SafeMouseButtonEvent(x, y, button, isDown)
+	if not CanSendDesktopInput() then return end
+	pcall(function() VIM:SendMouseButtonEvent(x or 0, y or 0, button or 0, isDown == true, game, 1) end)
+end
+local function SafeKeyPress(keyCode, isDown)
+	if not CanSendDesktopInput() or not keyCode then return end
+	pcall(function()
+		if isDown and type(keypress) == "function" then keypress(keyCode)
+		elseif (not isDown) and type(keyrelease) == "function" then keyrelease(keyCode) end
+	end)
+end
 
 -- 1. Anti-Kick (hook ครั้งเดียวใน Env + depth guard)
 local kickState = Env.__ZYROX_KICK_HOOK_STATE
@@ -154,7 +180,7 @@ local function CleanupTempFiles()
 	for _, path in ipairs(TEMP_FILES) do pcall(function() if isfile(path) then delfile(path) end end) end
 end
 
-local HasMouseMoveRel = (type(mousemoverel) == "function")
+local HasMouseMoveRel = (type(mousemoverel) == "function") and (not DeviceInfo.IsMobile)
 local UserGameSettings; pcall(function() UserGameSettings = UserSettings():GetService("UserGameSettings") end)
 local function Track(c) App.Conns[#App.Conns+1] = c; return c end
 local function IsAngleWithinLimit(o, d, t, maxDeg)
@@ -335,7 +361,7 @@ local function Icon(parent, kind, x, y)
 	return function(c) for _, pt in ipairs(parts) do if pt.stroke then pt.stroke.Color = c else pt.f.BackgroundColor3 = c end end end
 end
 
-local function ReleaseAutoFire(cx,cy) if not App.firing then return end; App.firing=false; pcall(function() VIM:SendMouseButtonEvent(cx or 0,cy or 0,0,false,game,1) end) end
+local function ReleaseAutoFire(cx,cy) if not App.firing then return end; App.firing=false; SafeMouseButtonEvent(cx or 0,cy or 0,0,false) end
 
 local function UnloadScript()
 	if unloadingLock or App.Destroyed then return end
@@ -558,10 +584,11 @@ end
 local lastFovRadius, NormalFOV = -1, 70
 local function IsMobileAiming(cam)
 	if cam.FieldOfView>=68 then NormalFOV=cam.FieldOfView end
-	if cam.FieldOfView<(NormalFOV-4) or UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then return true end
+	if cam.FieldOfView<(NormalFOV-4) or (not DeviceInfo.IsMobile and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)) then return true end
 	local c = LocalPlayer.Character; return c~=nil and (c:GetAttribute("Aiming")==true or c:GetAttribute("IsAiming")==true)
 end
 local function IsAimKeyHeld()
+	if DeviceInfo.IsMobile then return false end
 	local k = tostring(Config.AimKey or "MouseButton2")
 	if k:sub(1,11)=="MouseButton" then local mb=Enum.UserInputType[k]; return mb~=nil and UIS:IsMouseButtonPressed(mb) end
 	local kc = Enum.KeyCode[k]; return kc~=nil and UIS:IsKeyDown(kc)
@@ -590,17 +617,17 @@ RunService:BindToRenderStep("ZYROX_Aimbot",Enum.RenderPriority.Last.Value,functi
 	local mh = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
 	if not active or not cam or UIS:GetFocusedTextBox()~=nil or (mh and mh.Health<=0) then App.CurrentTarget,App.LockedTarget=nil,nil; ReleaseAutoFire(c2.X,c2.Y); return end
 	if show and App.FovCircle and Config.AimFOV~=lastFovRadius then lastFovRadius=Config.AimFOV; App.FovCircle.Size=UDim2.fromOffset(Config.AimFOV*2,Config.AimFOV*2) end
-	local pk = Config.AlwaysAim or IsAimKeyHeld()
+	local pk = (not DeviceInfo.IsMobile) and (Config.AlwaysAim or IsAimKeyHeld())
 	local mk = mobileAllowed and ((Config.MobileADSLock and IsMobileAiming(cam)) or (Config.MobileBtnMode=="ล็อคอัตโนมัติ (Auto)") or App.MobileLocked)
 	local hold = (Config.Aimbot and pk) or (mobileAllowed and mk)
 	local t = hold and IsTargetStillValid(App.LockedTarget,cam,cam.CFrame.Position,c2,Config.AimFOV,Config.AimMaxDist) and App.LockedTarget or nil
 	if not t then t=GetBestTarget(cam,c2,Config.AimFOV); App.LockedTarget=hold and t or nil end; App.CurrentTarget = t
 	local wa = (Config.Aimbot and t~=nil and pk) or (mobileAllowed and t~=nil and mk)
 	if wa and not Config.SilentAim then
-		if Config.AimMode=="Mouse" and HasMouseMoveRel and not (mobileAllowed and not (Config.Aimbot and pk)) then local dx,dy=ComputeMouseDelta(cam,c2,t.screenPos,dt); mousemoverel(dx,dy) else ApplyCameraLock(cam,c2,t.screenPos,t.aimPos,dt) end
+		if (not DeviceInfo.IsMobile) and Config.AimMode=="Mouse" and HasMouseMoveRel then local dx,dy=ComputeMouseDelta(cam,c2,t.screenPos,dt); mousemoverel(dx,dy) else ApplyCameraLock(cam,c2,t.screenPos,t.aimPos,dt) end
 	end
-	if (not Guard.PanicActive) and Config.AutoFire and t~=nil and (wa or (Config.SilentAim and (pk or mk))) then
-		if not App.firing then App.firing=true; pcall(function() VIM:SendMouseButtonEvent(c2.X,c2.Y,0,true,game,1) end) end
+	if (not DeviceInfo.IsMobile) and (not Guard.PanicActive) and Config.AutoFire and t~=nil and (wa or (Config.SilentAim and pk)) then
+		if not App.firing then App.firing=true; SafeMouseButtonEvent(c2.X,c2.Y,0,true) end
 	else ReleaseAutoFire(c2.X,c2.Y) end
 end)
 
@@ -1008,7 +1035,7 @@ do
 	Dropdown(P,{key="AimPart",title="ส่วนที่ล็อค",desc="Head / Neck / Chest",options={"Head","Neck","Chest"}})
 	Slider(P,{key="AimMaxDist",title="ระยะล็อคสูงสุด",desc="เมตร",min=50,max=3000,step=50,suffix=" m"})
 	Toggle(P,{key="SilentAim",title="Silent Aim",desc="เบี่ยงทิศทางกระสุนเข้าเป้า",badge="risk",check=function() return App.SilentHookSuccess==true end})
-	Toggle(P,{key="AutoFire",title="ยิงอัตโนมัติ",desc="กดยิงเมื่อล็อคเป้าสำเร็จ",badge="risk",check=function() return Config.Aimbot or Config.SilentAim or MobOn() end})
+	Toggle(P,{key="AutoFire",title="ยิงอัตโนมัติ",desc="กดยิงเมื่อล็อคเป้าสำเร็จ (เฉพาะ PC)",badge="risk",check=function() return (not DeviceInfo.IsMobile) and (Config.Aimbot or Config.SilentAim) end})
 	Slider(P,{key="AimOffsetX",title="แกน X",desc="ซ้าย (-) / ขวา (+)",min=-3,max=3,step=0.05}); Slider(P,{key="AimOffsetY",title="แกน Y",desc="ต่ำ (-) / สูง (+)",min=-3,max=3,step=0.05})
 	Section(P,"FOV"); Toggle(P,{key="ShowFOV",title="แสดงวงกลม FOV",desc="ขอบเขตตรวจจับกลางจอ",check=function() return App.FovGui~=nil and (Config.Aimbot or Config.SilentAim or MobOn()) end})
 	ColorPicker(P,{key="FOVColor",title="สีวงกลม FOV",desc="เลือกสี FOV",callback=function(h) if App.FovStroke then App.FovStroke.Color=HexToColor3(h,Theme.Accent) end end})
@@ -1041,12 +1068,12 @@ do
 	local P = MakePage("Extra","ฟังก์ชันเสริม","Auto Med • Recoil / Spread • Fast Pickup • Move/Jump • Fast Reload"); AddSearchBar(P,"ค้นหา Extra...")
 	local EX = {flags=App.ExtraFlags,lastMed=0,lastPitch=nil,lastAfk=0,pickupInitDone=false,keyMap={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six},medWords={"ยา","ปฐมพยาบาล","ผ้าพัน","เข็ม","มอร์ฟีน","bandage","medkit","medic","syringe","morphine","painkiller","antibiotic","heal","firstaid","salve","antidote","vitamin"}}
 	local function HudSlots() local out,q={},PlayerGui:FindFirstChild("WarZGameplayHUD") and PlayerGui.WarZGameplayHUD:FindFirstChild("Quickslots"); if not q then return out end; for i=1,6 do local s=q:FindFirstChild("Slot"..i); local nm,qty=s and s:FindFirstChild("ItemName"),s and s:FindFirstChild("Quantity"); if nm and nm.Text~="" then local l,m=nm.Text:lower(),false; for _, w in ipairs(EX.medWords) do if l:find(w,1,true) then m=true; break end end; out[i]={qty=qty and tonumber(qty.Text) or 0,med=m} end end; return out end
-	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.AutoMed and not Guard.PanicActive then pcall(function() local h=LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"); if h and h.Health>0 and h.Health<=EX.flags.HealAt and (os.clock()-EX.lastMed)>=EX.flags.MedDelay then local slots=HudSlots(); local tot,best,bq=0,nil,-1; for i, s in pairs(slots) do if s.med then tot+=s.qty; if s.qty>bq then best,bq=i,s.qty end end end; if tot>EX.flags.Keep and best and EX.keyMap[best] then pcall(function() if keypress then keypress(EX.keyMap[best]) end end); task.wait(0.05); pcall(function() if keyrelease then keyrelease(EX.keyMap[best]) end end); EX.lastMed=os.clock() end end end) end; task.wait(0.25) end end)
+	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.AutoMed and (not DeviceInfo.IsMobile) and not Guard.PanicActive then pcall(function() local h=LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"); if h and h.Health>0 and h.Health<=EX.flags.HealAt and (os.clock()-EX.lastMed)>=EX.flags.MedDelay then local slots=HudSlots(); local tot,best,bq=0,nil,-1; for i, s in pairs(slots) do if s.med then tot+=s.qty; if s.qty>bq then best,bq=i,s.qty end end end; if tot>EX.flags.Keep and best and EX.keyMap[best] then SafeKeyPress(EX.keyMap[best],true); task.wait(0.05); SafeKeyPress(EX.keyMap[best],false); EX.lastMed=os.clock() end end end) end; task.wait(0.25) end end)
 	App.ExtraConns[#App.ExtraConns+1] = RunService.RenderStepped:Connect(function() if App.Destroyed or Env.ZYROX_UNLOADED or not EX.flags.Recoil or Guard.PanicActive then EX.lastPitch=nil; return end; local cam=workspace.CurrentCamera; if not cam then return end; local cf=cam.CFrame; local p=math.asin(math.clamp(cf.LookVector.Y,-1,1)); if EX.lastPitch then local d=p-EX.lastPitch; if d>0.0006 then local c=d*(EX.flags.RecoilStrength/100); cam.CFrame=cf*CFrame.Angles(-c,0,0); p-=c end end; EX.lastPitch=p end)
 	local function EnsurePickupModules() if EX.pickupInitDone then return end; EX.pickupInitDone=true; pcall(function() local m=ReplicatedStorage:FindFirstChild("WarZSession") and ReplicatedStorage.WarZSession:FindFirstChild("PickupTargetResolver"); local PTR=(m and m:IsA("ModuleScript")) and require(m) or nil; if type(PTR)=="table" then PTR.ScanSeconds,PTR.AimPaddingPixels=0.01,260 end end) end
 	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.FastPick and not Guard.PanicActive then EnsurePickupModules(); pcall(function() local r,d=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart"),workspace:FindFirstChild("WarZWorldDrops"); if r and d and firetouchinterest then local rad,rp=EX.flags.PickRange or 40,r.Position; for _, x in ipairs(d:GetChildren()) do local pp=x:FindFirstChild("PickupPoint"); if pp and pp:IsA("BasePart") and math.abs(pp.Position.X-rp.X)<=rad and math.abs(pp.Position.Z-rp.Z)<=rad and (pp.Position-rp).Magnitude<=rad then firetouchinterest(r,pp,0); firetouchinterest(r,pp,1) end end end end) end; task.wait(math.clamp(EX.flags.PickSpeed or 0.12,0.15,1)) end end)
 	App.ExtraConns[#App.ExtraConns+1] = LocalPlayer.Idled:Connect(function() if App.Destroyed or Env.ZYROX_UNLOADED or not Config.AntiAFK then return end; local now=os.clock(); if (now-EX.lastAfk)>=10 then EX.lastAfk=now; pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end end)
-	Section(P,"ปั้มยา Auto"); Toggle(P,{key="AutoMed",title="ปั้มยาออโต้",desc="ใช้ยาเมื่อ HP ต่ำ",callback=function(v) EX.flags.AutoMed=v end}); Slider(P,{key="MedKeep",title="เหลือยาไว้",desc="ชิ้น",min=0,max=20,step=1,callback=function(v) EX.flags.Keep=v end}); Slider(P,{key="HealAt",title="ใช้ยาเมื่อ HP <=",desc="เกณฑ์เลือด",min=10,max=95,step=1,callback=function(v) EX.flags.HealAt=v end}); Slider(P,{key="MedDelay",title="หน่วงใช้ยา",desc="วินาที",min=1,max=10,step=0.1,suffix=" s",callback=function(v) EX.flags.MedDelay=v end}); InfoLabel(P,"คูลดาวน์ยาของเกม = 4 วิ + grace 0.5")
+	Section(P,"ปั้มยา Auto"); Toggle(P,{key="AutoMed",title="ปั้มยาออโต้",desc="ใช้ยาเมื่อ HP ต่ำ (เฉพาะ PC)",callback=function(v) EX.flags.AutoMed=v end}); Slider(P,{key="MedKeep",title="เหลือยาไว้",desc="ชิ้น",min=0,max=20,step=1,callback=function(v) EX.flags.Keep=v end}); Slider(P,{key="HealAt",title="ใช้ยาเมื่อ HP <=",desc="เกณฑ์เลือด",min=10,max=95,step=1,callback=function(v) EX.flags.HealAt=v end}); Slider(P,{key="MedDelay",title="หน่วงใช้ยา",desc="วินาที",min=1,max=10,step=0.1,suffix=" s",callback=function(v) EX.flags.MedDelay=v end}); InfoLabel(P,"คูลดาวน์ยาของเกม = 4 วิ + grace 0.5")
 	Section(P,"ลดดีด / ลดกระจาย"); Toggle(P,{key="Recoil",title="ลดดีด",desc="ชดเชยแรงดีด",badge="risk",callback=function(v) EX.flags.Recoil=v end}); Slider(P,{key="RecoilStrength",title="แรงชดเชยดีด %",desc="0 - 100%",min=0,max=100,step=5,suffix="%",callback=function(v) EX.flags.RecoilStrength=v end}); Toggle(P,{key="Spread",title="ลดกระจาย",desc="ลด spread ใน payload และ Ballistics",badge="risk",callback=function(v) EX.flags.Spread=v end}); Slider(P,{key="SpreadStrength",title="ลดกระจาย %",desc="0 - 100%",min=0,max=100,step=5,suffix="%",callback=function(v) EX.flags.SpreadStrength=v end}); Toggle(P,{key="CatalogPatch",title="แพตช์ ItemCatalog (ลึก)",desc="ปรับค่า recoil/spread ในคลังไอเทมเป็น 0",badge="risk",callback=SetCatalogPatch})
 	Section(P,"ดูดของไว"); Toggle(P,{key="FastPick",title="ดูดของไว",desc="ดึงของในระยะ",badge="risk",callback=function(v) EX.flags.FastPick=v; if v then EnsurePickupModules() end end}); Slider(P,{key="PickRange",title="ระยะดูด",desc="studs",min=5,max=200,step=5,suffix=" s",callback=function(v) EX.flags.PickRange=v end}); Slider(P,{key="PickSpeed",title="ความเร็ว",desc="วิ/รอบ",min=0.05,max=1,step=0.01,suffix=" s",callback=function(v) EX.flags.PickSpeed=v end})
 	Section(P,"เดินไว / กระโดดสูง (ไม่เวอร์)"); Toggle(P,{key="MoveBoost",title="เดินไว",desc="ปรับสูงสุด 28 (ปกติ 16)",badge="risk",callback=ApplyMoveMods}); Slider(P,{key="MoveSpeed",title="ความเร็วเดิน",desc="16 - 28",min=16,max=28,step=1,callback=ApplyMoveMods}); Toggle(P,{key="JumpBoost",title="กระโดดสูง",desc="ปรับสูงสุด 75 (ปกติ 50)",badge="risk",callback=ApplyMoveMods}); Slider(P,{key="JumpPowerVal",title="แรงกระโดด",desc="50 - 75",min=50,max=75,step=1,callback=ApplyMoveMods})
