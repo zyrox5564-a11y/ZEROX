@@ -39,7 +39,7 @@ local DeviceInfo = (function()
 	return { IsMobile = isMobile, Label = isMobile and "Mobile" or (console and "Console" or "PC") }
 end)()
 
-local Config: { [string]: any } = {
+local Config = {
 	AntiKick = true, AntiDetect = true, AntiAFK = true, Streamproof = true, CatalogPatch = false,
 	SilentAim = false, PVPSilentAim = false, AutoFire = false, BodyToHead = false, BodyToHeadPlayersOnly = false, BodyToHeadPart = "Head",
 	PVPTeamCheck = false, PVPHeadChance = 100, PVPFOV = 160, PVPMaxDist = 900,
@@ -94,7 +94,7 @@ local App = {
 	AnimToken=0, ActiveToast=nil, CurrentTab=nil, FloatApplyPosition=nil, RestoreBoostFPS=nil,
 	Conns={}, ExtraConns={}, Refreshers={}, StatusCheckers={}, Pages={}, TabList={}, SectionsByPage={}, Collapsed={},
 	playerEntries={}, itemEntries={}, zombieEntries={}, highlights={}, Metrics={fps=60,ping=0}, ExtraRunning=true,
-	FpsOrig={captured=false,lighting={},terrain={},effects={},parts={},textures={}}, ExtraFlags=({} :: { [string]: any }),
+	FpsOrig={captured=false,lighting={},terrain={},effects={},parts={},textures={}}, ExtraFlags={},
 }
 
 local function IsBehaviorPaused()
@@ -191,17 +191,16 @@ end
 local streamDepth, streamQueued = 0, false
 local function IsValidGuiParent(inst)
 	if typeof(inst) ~= "Instance" or inst == game then return false end
-	if inst:IsA("PlayerGui") or inst:IsA("CoreGui") then return true end
-	if inst:IsA("Folder") or inst:IsA("ScreenGui") then return true end
-	local ok, test = pcall(function()
+	if inst:IsA("PlayerGui") or inst:IsA("CoreGui") or inst:IsA("Folder") or inst:IsA("ScreenGui") then return true end
+	local ok, attached = pcall(function()
 		local g = Instance.new("ScreenGui")
 		g.Name = "_probe_gui"
 		g.Parent = inst
-		local attached = (g.Parent == inst)
+		local res = (g.Parent == inst)
 		g:Destroy()
-		return attached
+		return res
 	end)
-	return ok and test == true
+	return ok and attached == true
 end
 
 local function GetGuiRoot(streamproof)
@@ -413,10 +412,16 @@ local function HoverRow(b)
 end
 local function Tint(p) local t=New("Frame",{Size=UDim2.fromScale(1,1),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),Active=false},p); Corner(t,12); GoldGrad(t,25).Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0.9),NumberSequenceKeypoint.new(1,1)}); return t end
 local function MakeGui(name, order, enabled)
+	local gui = Instance.new("ScreenGui")
+	gui.Name = name
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = order
+	gui.Enabled = (enabled ~= false)
 	local root = GetGuiRoot(Config and Config.Streamproof == true)
-	local gui = New("ScreenGui",{Name=name,ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=order,Enabled=enabled~=false},root)
-	if not gui.Parent and PlayerGui then
-		gui.Parent = PlayerGui
+	if root then pcall(function() gui.Parent = root end) end
+	if (not gui.Parent or not gui.Parent.Parent) and PlayerGui then
+		pcall(function() gui.Parent = PlayerGui end)
 	end
 	return gui
 end
@@ -1629,5 +1634,15 @@ for _, fn in ipairs(App.Refreshers) do pcall(fn) end
 SafeFn(ApplyStreamproof, Config.Streamproof); SafeFn(RebuildCrosshair); SafeFn(RefreshMobileBtnVisual); SafeFn(SelectTab, Config.LastTab)
 if App.StatsGui then App.StatsGui.Enabled=Config.StatsVisible end
 App.Metrics.ping=GetPing(); SafeFn(RefreshStats); SafeFn(RefreshHome); SafeFn(ApplyFPSCap, Config.FPSCap); SafeFn(ApplyMoveMods); SafeFn(ApplyFastReload)
-if Config.WindowVisible then SafeFn(PlayOpen) elseif App.Main then App.Main.Visible=false end
+if DeviceInfo.IsMobile then
+	if App.ToggleGui then App.ToggleGui.Enabled = true end
+	if App.Main then
+		App.Main.Visible = true
+		SafeFn(PlayOpen)
+	end
+elseif Config.WindowVisible then
+	SafeFn(PlayOpen)
+elseif App.Main then
+	App.Main.Visible = false
+end
 if not LoadedFromFile then SafeFn(SaveConfig, true) end
