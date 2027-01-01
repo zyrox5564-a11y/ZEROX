@@ -1,5 +1,5 @@
 --!nocheck
--- ZY.ROX SHOP UI (Full Clean Rewrite + Mobile Touch/Drag Fixed + Mobile Input Guard + Full Anti-Ban + SafeMode)
+-- ZY.ROX SUITE UI (Full Clean Rewrite + Mobile Touch/Drag Fixed + Mobile Input Guard + Full Anti-Ban + SafeMode)
 local Players, UIS, TweenService, HttpService = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("TweenService"), game:GetService("HttpService")
 local MarketplaceService, RunService, StatsService = game:GetService("MarketplaceService"), game:GetService("RunService"), game:GetService("Stats")
 local ReplicatedStorage, Lighting, VirtualUser, VIM = game:GetService("ReplicatedStorage"), game:GetService("Lighting"), game:GetService("VirtualUser"), game:GetService("VirtualInputManager")
@@ -17,7 +17,7 @@ local FNT = (function()
 end)()
 
 local LocalPlayer, PlayerGui = Players.LocalPlayer, Players.LocalPlayer:WaitForChild("PlayerGui")
-local CONFIG_FILE = "AUREX_HUB_Config.json"
+local CONFIG_FILE = "AUREX_SUITE_Config.json"
 local SESSION_SLOT, ESP_SLOT = "_rbx_ui_slot_" .. tostring(game.PlaceId), "_rbx_esp_slot_" .. tostring(game.PlaceId)
 
 local function GenSessionId(prefix)
@@ -415,7 +415,7 @@ end))
 
 pcall(function()
 	RunService:UnbindFromRenderStep("AUREX_Aimbot")
-	local names = {"AUREX_HUB_UI","AUREX_HUB_Floating","AUREX_HUB_Stats","AUREX_HUB_ESP","AUREX_HUB_FOV","AUREX_HUB_Crosshair","AUREX_HUB_Mobile"}
+	local names = {"AUREX_SUITE_UI","AUREX_SUITE_Floating","AUREX_SUITE_Stats","AUREX_SUITE_ESP","AUREX_SUITE_FOV","AUREX_SUITE_Crosshair","AUREX_SUITE_Mobile"}
 	for _, v in ipairs(PlayerGui:GetChildren()) do if table.find(names,v.Name) then v:Destroy() end end
 	local ep = GetGuiRoot(false); if ep then for _, n in ipairs(names) do local o=ep:FindFirstChild(n); if o then o:Destroy() end end end
 end)
@@ -591,7 +591,7 @@ if SafeMode.NamecallHook then
 				ncState.hooked = (prev ~= nil)
 				App.oldNamecall, Env.AUREX_HOOKED_NAMECALL, App.SilentHookSuccess = prev, true, (prev ~= nil)
 			end)
-			if not ok then App.SilentHookSuccess = false; warn("[AUREX HUB] Silent Aim hook failed: " .. tostring(err)) end
+			if not ok then App.SilentHookSuccess = false; warn("[AUREX SUITE] Silent Aim hook failed: " .. tostring(err)) end
 		elseif ncState.hooked then
 			App.SilentHookSuccess = true
 		end
@@ -841,7 +841,7 @@ end
 do
 	App.Main = New("Frame",{Name="Main",Size=UDim2.fromOffset(BW,BH),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.52),BorderSizePixel=0,BackgroundTransparency=1,Active=false,Visible=false,ZIndex=2},App.Screen)
 	App.Deco = New("Frame",{Name="Deco",Size=UDim2.new(1,-100,1,-84),Position=UDim2.fromOffset(88,72),BorderSizePixel=0,BackgroundColor3=Theme.Bg,BackgroundTransparency=0.02,ClipsDescendants=true,Active=false,ZIndex=1},App.Main); Corner(App.Deco,18)
-	New("TextLabel",{Size=UDim2.fromOffset(500,100),AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-18,1,-6),BackgroundTransparency=1,Text="AUREX HUB",Font=FNT.B,TextSize=68,TextColor3=Theme.Accent,TextXAlignment=Enum.TextXAlignment.Right,TextTransparency=0.94,Active=false,ZIndex=1},App.Deco)
+	New("TextLabel",{Size=UDim2.fromOffset(500,100),AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-18,1,-6),BackgroundTransparency=1,Text="AUREX SUITE",Font=FNT.B,TextSize=68,TextColor3=Theme.Accent,TextXAlignment=Enum.TextXAlignment.Right,TextTransparency=0.94,Active=false,ZIndex=1},App.Deco)
 	local inner = New("Frame",{Size=UDim2.new(1,-8,1,-8),Position=UDim2.fromOffset(4,4),BackgroundTransparency=1,Active=false,ZIndex=2},App.Deco); Corner(inner,15); Stroke(inner,Theme.Accent,1,0.86); AddHudBrackets(inner,10,Theme.Accent2,0.4)
 	New("UIGradient",{Rotation=45,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Theme.Accent),ColorSequenceKeypoint.new(0.5,Theme.Accent2),ColorSequenceKeypoint.new(1,Theme.Stroke)})},Stroke(App.Deco,Color3.new(1,1,1),1.5,0.15))
 	App.MainScale = New("UIScale",{Scale=0.85},App.Main); Track(App.Screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() ApplyScale(false) end))
@@ -1158,7 +1158,7 @@ end
 
 local HomeUI = {PerfBar={},PerfHist={},sessionStart=os.time()}
 do
-	local Home = MakePage("Home","หน้าหลัก","AUREX HUB  •  อุปกรณ์: "..DeviceInfo.Label)
+	local Home = MakePage("Home","หน้าหลัก","AUREX SUITE  •  อุปกรณ์: "..DeviceInfo.Label)
 	local Hero = Panel(Home,UDim2.new(1,0,0,84)); Tint(Hero); AddHudBrackets(Hero,9,Theme.Accent2,0.45)
 	HomeUI.HeroSub=Text(Hero,"",11,FNT.M,"Muted"); HomeUI.HeroSub.Position,HomeUI.HeroSub.Size=UDim2.fromOffset(20,14),UDim2.new(0.6,0,0,16)
 	HomeUI.HeroName=Text(Hero,LocalPlayer.DisplayName,24,FNT.B,Color3.new(1,1,1)); HomeUI.HeroName.Position,HomeUI.HeroName.Size=UDim2.fromOffset(20,32),UDim2.new(0.6,0,0,38); GoldGrad(HomeUI.HeroName,0)
@@ -1393,7 +1393,7 @@ ClampRanges = {
 
 local function ProfilePath(name)
 	local safe = tostring(name or "Default"):gsub("[^%w_%-]", "")
-	return (safe == "" or safe == "Default") and CONFIG_FILE or ("AUREX_HUB_" .. safe .. ".json")
+	return (safe == "" or safe == "Default") and CONFIG_FILE or ("AUREX_SUITE_" .. safe .. ".json")
 end
 
 local function LoadProfileFile(path)
