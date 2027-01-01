@@ -1,5 +1,5 @@
 --!nocheck
--- ZYROX SHOP UI (Full Clean Rewrite + Mobile Touch/Drag Fixed + Mobile Input Guard + Full Anti-Ban + SafeMode)
+-- ZY.ROX SHOP UI (Full Clean Rewrite + Mobile Touch/Drag Fixed + Mobile Input Guard + Full Anti-Ban + SafeMode)
 local Players, UIS, TweenService, HttpService = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("TweenService"), game:GetService("HttpService")
 local MarketplaceService, RunService, StatsService = game:GetService("MarketplaceService"), game:GetService("RunService"), game:GetService("Stats")
 local ReplicatedStorage, Lighting, VirtualUser, VIM = game:GetService("ReplicatedStorage"), game:GetService("Lighting"), game:GetService("VirtualUser"), game:GetService("VirtualInputManager")
@@ -17,7 +17,7 @@ local FNT = (function()
 end)()
 
 local LocalPlayer, PlayerGui = Players.LocalPlayer, Players.LocalPlayer:WaitForChild("PlayerGui")
-local CONFIG_FILE = "ZYROX_SHOP_Config.json"
+local CONFIG_FILE = "AUREX_HUB_Config.json"
 local SESSION_SLOT, ESP_SLOT = "_rbx_ui_slot_" .. tostring(game.PlaceId), "_rbx_esp_slot_" .. tostring(game.PlaceId)
 
 local function GenSessionId(prefix)
@@ -149,15 +149,15 @@ local function BindCleanTap(button, callback)
 end
 
 -- Anti-Kick
-local kickState = Env.__ZYROX_KICK_HOOK_STATE
-if type(kickState) ~= "table" then kickState = { orig = nil, depth = 0, hooked = false }; Env.__ZYROX_KICK_HOOK_STATE = kickState end
+local kickState = Env.__AUREX_KICK_HOOK_STATE
+if type(kickState) ~= "table" then kickState = { orig = nil, depth = 0, hooked = false }; Env.__AUREX_KICK_HOOK_STATE = kickState end
 if SafeMode.KickHook then
 	pcall(function()
 		if not kickState.hooked and type(hookfunction) == "function" and type(LocalPlayer.Kick) == "function" then
 			kickState.hooked = true
 			kickState.orig = hookfunction(LocalPlayer.Kick, function(self, ...)
 				if kickState.depth > 0 then return nil end
-				if self == LocalPlayer and Config.AntiKick and not Env.ZYROX_UNLOADED then return nil end
+				if self == LocalPlayer and Config.AntiKick and not Env.AUREX_UNLOADED then return nil end
 				kickState.depth += 1
 				local ok, res = pcall(kickState.orig, self, ...)
 				kickState.depth = math.max(0, kickState.depth - 1)
@@ -271,7 +271,7 @@ Track(LocalPlayer.CharacterAdded:Connect(function(c)
 	if h then CaptureMoveOrig(h); task.defer(ApplyMoveMods) end
 	task.delay(0.5, ApplyErrorLogGuard)
 end))
-Track(RunService.Heartbeat:Connect(function() if not App.Destroyed and not Env.ZYROX_UNLOADED and (Config.MoveBoost or Config.JumpBoost or Guard.PanicActive) then ApplyMoveMods() end end))
+Track(RunService.Heartbeat:Connect(function() if not App.Destroyed and not Env.AUREX_UNLOADED and (Config.MoveBoost or Config.JumpBoost or Guard.PanicActive) then ApplyMoveMods() end end))
 
 local ReloadOrigSpeeds, lastReloadTick, reloadGuard = setmetatable({}, { __mode = "k" }), 0, false
 local function ApplyFastReload()
@@ -289,7 +289,7 @@ local function ApplyFastReload()
 	end)
 	reloadGuard = false
 end
-Track(RunService.Heartbeat:Connect(function() if App.Destroyed or Env.ZYROX_UNLOADED or not (Config.FastReload or Guard.PanicActive) then return end; local now = os.clock(); if (now - lastReloadTick) >= 0.15 then lastReloadTick = now; ApplyFastReload() end end))
+Track(RunService.Heartbeat:Connect(function() if App.Destroyed or Env.AUREX_UNLOADED or not (Config.FastReload or Guard.PanicActive) then return end; local now = os.clock(); if (now - lastReloadTick) >= 0.15 then lastReloadTick = now; ApplyFastReload() end end))
 
 local function CaptureFpsOrig()
 	local o = App.FpsOrig; if o.captured then return end; o.captured = true
@@ -392,7 +392,7 @@ local function UnloadScript()
 	unloadingLock = true
 	App.Destroyed, App.ExtraRunning = true, false
 	Env[SESSION_SLOT] = nil
-	pcall(ApplyMoveMods); pcall(ApplyFastReload); pcall(function() RunService:UnbindFromRenderStep("ZYROX_Aimbot") end)
+	pcall(ApplyMoveMods); pcall(ApplyFastReload); pcall(function() RunService:UnbindFromRenderStep("AUREX_Aimbot") end)
 	if App.firing then local cam=workspace.CurrentCamera; ReleaseAutoFire(cam and cam.ViewportSize.X*0.5 or 0, cam and cam.ViewportSize.Y*0.5 or 0) end
 	for _, c in ipairs(App.Conns) do pcall(function() c:Disconnect() end) end; table.clear(App.Conns)
 	for _, c in ipairs(App.ExtraConns) do pcall(function() c:Disconnect() end) end; table.clear(App.ExtraConns)
@@ -401,7 +401,7 @@ local function UnloadScript()
 	if BallisticsMod then pcall(function() if origSpread then BallisticsMod.spread=origSpread end; if origRotate then BallisticsMod.rotateSpread=origRotate end; if origGetSpread then BallisticsMod.getSpread=origGetSpread end end) end
 	pcall(SetCatalogPatch, false)
 	if Env[ESP_SLOT] then local ef = Env[ESP_SLOT]; Env[ESP_SLOT] = nil; pcall(ef) end
-	Env.ZYROX_HOOKED_NAMECALL,Env.ZYROX_PVP_RAY_HOOKED,Env.ZYROX_UNLOADED,Env.ZYROX_MAIN_LOADED = false,false,true,false
+	Env.AUREX_HOOKED_NAMECALL,Env.AUREX_PVP_RAY_HOOKED,Env.AUREX_UNLOADED,Env.AUREX_MAIN_LOADED = false,false,true,false
 	local guis = {App.Screen,App.ToggleGui,App.StatsGui,App.EspGui,App.FovGui,App.CrosshairGui,App.MobileGui}
 	App.Screen = nil
 	for _, g in ipairs(guis) do pcall(function() if g then g:Destroy() end end) end
@@ -414,13 +414,13 @@ Track(Players.LocalPlayer.OnTeleport:Connect(function(state)
 end))
 
 pcall(function()
-	RunService:UnbindFromRenderStep("ZYROX_Aimbot")
-	local names = {"ZYROX_SHOP_UI","ZYROX_SHOP_Floating","ZYROX_SHOP_Stats","ZYROX_SHOP_ESP","ZYROX_SHOP_FOV","ZYROX_SHOP_Crosshair","ZYROX_SHOP_Mobile"}
+	RunService:UnbindFromRenderStep("AUREX_Aimbot")
+	local names = {"AUREX_HUB_UI","AUREX_HUB_Floating","AUREX_HUB_Stats","AUREX_HUB_ESP","AUREX_HUB_FOV","AUREX_HUB_Crosshair","AUREX_HUB_Mobile"}
 	for _, v in ipairs(PlayerGui:GetChildren()) do if table.find(names,v.Name) then v:Destroy() end end
 	local ep = GetGuiRoot(false); if ep then for _, n in ipairs(names) do local o=ep:FindFirstChild(n); if o then o:Destroy() end end end
 end)
 
-Env.ZYROX_UNLOADED = false
+Env.AUREX_UNLOADED = false
 App.Screen = MakeGui(GenSessionId("CorePackages_"),999998,true)
 
 local CrosshairRefs = {}
@@ -547,15 +547,15 @@ local function PVP_ResolveSilentTarget(fb)
 end
 
 -- __namecall hook
-local ncState = Env.__ZYROX_NC_HOOK_STATE
-if type(ncState) ~= "table" then ncState = { depth = 0, hooked = false }; Env.__ZYROX_NC_HOOK_STATE = ncState end
+local ncState = Env.__AUREX_NC_HOOK_STATE
+if type(ncState) ~= "table" then ncState = { depth = 0, hooked = false }; Env.__AUREX_NC_HOOK_STATE = ncState end
 if SafeMode.NamecallHook then
 	task.defer(function()
-		if App.Destroyed or Env.ZYROX_UNLOADED then return end
+		if App.Destroyed or Env.AUREX_UNLOADED then return end
 		if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" and not ncState.hooked then
 			local ok, err = pcall(function()
 				local prev; prev = hookmetamethod(game, "__namecall", function(self, ...)
-					if ncState.depth > 0 or App.Destroyed or Env.ZYROX_UNLOADED or Guard.PanicActive then return prev(self, ...) end
+					if ncState.depth > 0 or App.Destroyed or Env.AUREX_UNLOADED or Guard.PanicActive then return prev(self, ...) end
 					local callerOk, isCaller = pcall(checkcaller)
 					if callerOk and isCaller then return prev(self, ...) end
 					local m = getnamecallmethod()
@@ -589,9 +589,9 @@ if SafeMode.NamecallHook then
 					return prev(self, ...)
 				end)
 				ncState.hooked = (prev ~= nil)
-				App.oldNamecall, Env.ZYROX_HOOKED_NAMECALL, App.SilentHookSuccess = prev, true, (prev ~= nil)
+				App.oldNamecall, Env.AUREX_HOOKED_NAMECALL, App.SilentHookSuccess = prev, true, (prev ~= nil)
 			end)
-			if not ok then App.SilentHookSuccess = false; warn("[ZYROX SHOP] Silent Aim hook failed: " .. tostring(err)) end
+			if not ok then App.SilentHookSuccess = false; warn("[AUREX HUB] Silent Aim hook failed: " .. tostring(err)) end
 		elseif ncState.hooked then
 			App.SilentHookSuccess = true
 		end
@@ -624,8 +624,8 @@ do
 	App.FovCircle = New("Frame",{BackgroundTransparency=1,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(180,180),Active=false},App.FovGui); Corner(App.FovCircle,9999)
 	App.FovStroke = Stroke(App.FovCircle,Theme.Accent,1.5,0.3)
 end
-RunService:BindToRenderStep("ZYROX_Aimbot",Enum.RenderPriority.Last.Value,function(dt)
-	if App.Destroyed or Env.ZYROX_UNLOADED then return end
+RunService:BindToRenderStep("AUREX_Aimbot",Enum.RenderPriority.Last.Value,function(dt)
+	if App.Destroyed or Env.AUREX_UNLOADED then return end
 	local cam = workspace.CurrentCamera; local c2 = cam and Vector2.new(cam.ViewportSize.X*0.5,cam.ViewportSize.Y*0.5) or Vector2.zero
 	local mobileAllowed = DeviceInfo.IsMobile and Config.MobileAimbot
 	local active = (not Guard.PanicActive) and (Config.Aimbot or Config.SilentAim or mobileAllowed)
@@ -724,7 +724,7 @@ local function UpdateItemsESP(cp)
 	end
 	PruneEntries(App.itemEntries, seen, false)
 end
-task.spawn(function() while not App.Destroyed and not Env.ZYROX_UNLOADED do local cam=workspace.CurrentCamera; if cam and not Guard.PanicActive then local cp=cam.CFrame.Position; if Config.ESPPlayers or next(App.playerEntries) or next(App.highlights) then pcall(UpdatePlayersESP,cp) end; if Config.ESPZombies or next(App.zombieEntries) then pcall(UpdateZombiesESP,cp) end; if Config.ESPItems or next(App.itemEntries) then pcall(UpdateItemsESP,cp) end end; task.wait(0.5) end end)
+task.spawn(function() while not App.Destroyed and not Env.AUREX_UNLOADED do local cam=workspace.CurrentCamera; if cam and not Guard.PanicActive then local cp=cam.CFrame.Position; if Config.ESPPlayers or next(App.playerEntries) or next(App.highlights) then pcall(UpdatePlayersESP,cp) end; if Config.ESPZombies or next(App.zombieEntries) then pcall(UpdateZombiesESP,cp) end; if Config.ESPItems or next(App.itemEntries) then pcall(UpdateItemsESP,cp) end end; task.wait(0.5) end end)
 
 local BW,BH,SW,UI_BASE_SCALE = 750,588,176,0.85
 local function ViewSize() local s=App.Screen and App.Screen.AbsoluteSize or Vector2.zero; return (s.X>0 and s.Y>0) and s or (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280,720)) end
@@ -841,7 +841,7 @@ end
 do
 	App.Main = New("Frame",{Name="Main",Size=UDim2.fromOffset(BW,BH),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.52),BorderSizePixel=0,BackgroundTransparency=1,Active=false,Visible=false,ZIndex=2},App.Screen)
 	App.Deco = New("Frame",{Name="Deco",Size=UDim2.new(1,-100,1,-84),Position=UDim2.fromOffset(88,72),BorderSizePixel=0,BackgroundColor3=Theme.Bg,BackgroundTransparency=0.02,ClipsDescendants=true,Active=false,ZIndex=1},App.Main); Corner(App.Deco,18)
-	New("TextLabel",{Size=UDim2.fromOffset(500,100),AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-18,1,-6),BackgroundTransparency=1,Text="ZYROX SHOP",Font=FNT.B,TextSize=68,TextColor3=Theme.Accent,TextXAlignment=Enum.TextXAlignment.Right,TextTransparency=0.94,Active=false,ZIndex=1},App.Deco)
+	New("TextLabel",{Size=UDim2.fromOffset(500,100),AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-18,1,-6),BackgroundTransparency=1,Text="AUREX HUB",Font=FNT.B,TextSize=68,TextColor3=Theme.Accent,TextXAlignment=Enum.TextXAlignment.Right,TextTransparency=0.94,Active=false,ZIndex=1},App.Deco)
 	local inner = New("Frame",{Size=UDim2.new(1,-8,1,-8),Position=UDim2.fromOffset(4,4),BackgroundTransparency=1,Active=false,ZIndex=2},App.Deco); Corner(inner,15); Stroke(inner,Theme.Accent,1,0.86); AddHudBrackets(inner,10,Theme.Accent2,0.4)
 	New("UIGradient",{Rotation=45,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Theme.Accent),ColorSequenceKeypoint.new(0.5,Theme.Accent2),ColorSequenceKeypoint.new(1,Theme.Stroke)})},Stroke(App.Deco,Color3.new(1,1,1),1.5,0.15))
 	App.MainScale = New("UIScale",{Scale=0.85},App.Main); Track(App.Screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() ApplyScale(false) end))
@@ -1158,7 +1158,7 @@ end
 
 local HomeUI = {PerfBar={},PerfHist={},sessionStart=os.time()}
 do
-	local Home = MakePage("Home","หน้าหลัก","ZYROX SHOP  •  อุปกรณ์: "..DeviceInfo.Label)
+	local Home = MakePage("Home","หน้าหลัก","AUREX HUB  •  อุปกรณ์: "..DeviceInfo.Label)
 	local Hero = Panel(Home,UDim2.new(1,0,0,84)); Tint(Hero); AddHudBrackets(Hero,9,Theme.Accent2,0.45)
 	HomeUI.HeroSub=Text(Hero,"",11,FNT.M,"Muted"); HomeUI.HeroSub.Position,HomeUI.HeroSub.Size=UDim2.fromOffset(20,14),UDim2.new(0.6,0,0,16)
 	HomeUI.HeroName=Text(Hero,LocalPlayer.DisplayName,24,FNT.B,Color3.new(1,1,1)); HomeUI.HeroName.Position,HomeUI.HeroName.Size=UDim2.fromOffset(20,32),UDim2.new(0.6,0,0,38); GoldGrad(HomeUI.HeroName,0)
@@ -1268,10 +1268,10 @@ do
 	local EX = {flags=App.ExtraFlags,lastMed=0,lastPitch=nil,lastAfk=0,pickupInitDone=false,keyMap={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six},medWords={"ยา","ปฐมพยาบาล","ผ้าพัน","เข็ม","มอร์ฟีน","bandage","medkit","medic","syringe","morphine","painkiller","antibiotic","heal","firstaid","salve","antidote","vitamin"}}
 	local function HudSlots() local out,q={},PlayerGui:FindFirstChild("WarZGameplayHUD") and PlayerGui.WarZGameplayHUD:FindFirstChild("Quickslots"); if not q then return out end; for i=1,6 do local s=q:FindFirstChild("Slot"..i); local nm,qty=s and s:FindFirstChild("ItemName"),s and s:FindFirstChild("Quantity"); if nm and nm.Text~="" then local l,m=nm.Text:lower(),false; for _, w in ipairs(EX.medWords) do if l:find(w,1,true) then m=true; break end end; out[i]={qty=qty and tonumber(qty.Text) or 0,med=m} end end; return out end
 	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.AutoMed and (not DeviceInfo.IsMobile) and not Guard.PanicActive then pcall(function() local h=LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"); if h and h.Health>0 and h.Health<=EX.flags.HealAt and (os.clock()-EX.lastMed)>=EX.flags.MedDelay then local slots=HudSlots(); local tot,best,bq=0,nil,-1; for i, s in pairs(slots) do if s.med then tot+=s.qty; if s.qty>bq then best,bq=i,s.qty end end end; if tot>EX.flags.Keep and best and EX.keyMap[best] then SafeKeyPress(EX.keyMap[best],true); task.wait(0.05); SafeKeyPress(EX.keyMap[best],false); EX.lastMed=os.clock() end end end) end; task.wait(0.25) end end)
-	App.ExtraConns[#App.ExtraConns+1] = RunService.RenderStepped:Connect(function() if App.Destroyed or Env.ZYROX_UNLOADED or not EX.flags.Recoil or Guard.PanicActive then EX.lastPitch=nil; return end; local cam=workspace.CurrentCamera; if not cam then return end; local cf=cam.CFrame; local p=math.asin(math.clamp(cf.LookVector.Y,-1,1)); if EX.lastPitch then local d=p-EX.lastPitch; if d>0.0006 then local c=d*((EX.flags.RecoilStrength or 0)/100); cam.CFrame=cf*CFrame.Angles(-c,0,0); p-=c end end; EX.lastPitch=p end)
+	App.ExtraConns[#App.ExtraConns+1] = RunService.RenderStepped:Connect(function() if App.Destroyed or Env.AUREX_UNLOADED or not EX.flags.Recoil or Guard.PanicActive then EX.lastPitch=nil; return end; local cam=workspace.CurrentCamera; if not cam then return end; local cf=cam.CFrame; local p=math.asin(math.clamp(cf.LookVector.Y,-1,1)); if EX.lastPitch then local d=p-EX.lastPitch; if d>0.0006 then local c=d*((EX.flags.RecoilStrength or 0)/100); cam.CFrame=cf*CFrame.Angles(-c,0,0); p-=c end end; EX.lastPitch=p end)
 	local function EnsurePickupModules() if EX.pickupInitDone then return end; EX.pickupInitDone=true; pcall(function() local m=ReplicatedStorage:FindFirstChild("WarZSession") and ReplicatedStorage.WarZSession:FindFirstChild("PickupTargetResolver"); local PTR=(m and m:IsA("ModuleScript")) and require(m) or nil; if type(PTR)=="table" then PTR.ScanSeconds,PTR.AimPaddingPixels=0.01,260 end end) end
 	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.FastPick and not Guard.PanicActive then EnsurePickupModules(); pcall(function() local r,d=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart"),workspace:FindFirstChild("WarZWorldDrops"); if r and d and firetouchinterest then local rad,rp=EX.flags.PickRange or 40,r.Position; for _, x in ipairs(d:GetChildren()) do local pp=x:FindFirstChild("PickupPoint"); if pp and pp:IsA("BasePart") and math.abs(pp.Position.X-rp.X)<=rad and math.abs(pp.Position.Z-rp.Z)<=rad and (pp.Position-rp).Magnitude<=rad then firetouchinterest(r,pp,0); firetouchinterest(r,pp,1) end end end end) end; task.wait(math.clamp(EX.flags.PickSpeed or 0.12,0.15,1)) end end)
-	App.ExtraConns[#App.ExtraConns+1] = LocalPlayer.Idled:Connect(function() if App.Destroyed or Env.ZYROX_UNLOADED or not Config.AntiAFK then return end; local now=os.clock(); if (now-EX.lastAfk)>=10 then EX.lastAfk=now; pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end end)
+	App.ExtraConns[#App.ExtraConns+1] = LocalPlayer.Idled:Connect(function() if App.Destroyed or Env.AUREX_UNLOADED or not Config.AntiAFK then return end; local now=os.clock(); if (now-EX.lastAfk)>=10 then EX.lastAfk=now; pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end end)
 	Section(P,"ปั้มยา Auto"); Toggle(P,{key="AutoMed",title="ปั้มยาออโต้",desc="ใช้ยาเมื่อ HP ต่ำ (เฉพาะ PC)",callback=function(v) EX.flags.AutoMed=v end}); Slider(P,{key="MedKeep",title="เหลือยาไว้",desc="ชิ้น",min=0,max=20,step=1,callback=function(v) EX.flags.Keep=v end}); Slider(P,{key="HealAt",title="ใช้ยาเมื่อ HP <=",desc="เกณฑ์เลือด",min=10,max=95,step=1,callback=function(v) EX.flags.HealAt=v end}); Slider(P,{key="MedDelay",title="หน่วงใช้ยา",desc="วินาที",min=1,max=10,step=0.1,suffix=" s",callback=function(v) EX.flags.MedDelay=v end}); InfoLabel(P,"คูลดาวน์ยาของเกม = 4 วิ + grace 0.5")
 	Section(P,"ลดดีด / ลดกระจาย"); Toggle(P,{key="Recoil",title="ลดดีด",desc="ชดเชยแรงดีด",badge="risk",callback=function(v) EX.flags.Recoil=v end}); Slider(P,{key="RecoilStrength",title="แรงชดเชยดีด %",desc="0 - 100%",min=0,max=100,step=5,suffix="%",callback=function(v) EX.flags.RecoilStrength=v end}); Toggle(P,{key="Spread",title="ลดกระจาย",desc="ลด spread ใน payload และ Ballistics",badge="risk",callback=function(v) EX.flags.Spread=v end}); Slider(P,{key="SpreadStrength",title="ลดกระจาย %",desc="0 - 100%",min=0,max=100,step=5,suffix="%",callback=function(v) EX.flags.SpreadStrength=v end}); Toggle(P,{key="CatalogPatch",title="แพตช์ ItemCatalog (ลึก)",desc="ปรับค่า recoil/spread ในคลังไอเทมเป็น 0",badge="risk",callback=SetCatalogPatch})
 	Section(P,"ดูดของไว"); Toggle(P,{key="FastPick",title="ดูดของไว",desc="ดึงของในระยะ",badge="risk",callback=function(v) EX.flags.FastPick=v; if v then EnsurePickupModules() end end}); Slider(P,{key="PickRange",title="ระยะดูด",desc="studs",min=5,max=200,step=5,suffix=" s",callback=function(v) EX.flags.PickRange=v end}); Slider(P,{key="PickSpeed",title="ความเร็ว",desc="วิ/รอบ",min=0.05,max=1,step=0.01,suffix=" s",callback=function(v) EX.flags.PickSpeed=v end})
@@ -1393,7 +1393,7 @@ ClampRanges = {
 
 local function ProfilePath(name)
 	local safe = tostring(name or "Default"):gsub("[^%w_%-]", "")
-	return (safe == "" or safe == "Default") and CONFIG_FILE or ("ZYROX_SHOP_" .. safe .. ".json")
+	return (safe == "" or safe == "Default") and CONFIG_FILE or ("AUREX_HUB_" .. safe .. ".json")
 end
 
 local function LoadProfileFile(path)
