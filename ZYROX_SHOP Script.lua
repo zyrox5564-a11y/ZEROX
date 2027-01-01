@@ -1,5 +1,5 @@
 --!nocheck
--- ZY.ROX SUITE UI (Full Clean Rewrite + Mobile Touch/Drag Fixed + Mobile Input Guard + Full Anti-Ban + SafeMode)
+-- ZYROX SHOP UI (Full Clean Rewrite + Mobile Touch/Drag Fixed + Mobile Input Guard + Full Anti-Ban + SafeMode + Behavioral Guard)
 local Players, UIS, TweenService, HttpService = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("TweenService"), game:GetService("HttpService")
 local MarketplaceService, RunService, StatsService = game:GetService("MarketplaceService"), game:GetService("RunService"), game:GetService("Stats")
 local ReplicatedStorage, Lighting, VirtualUser, VIM = game:GetService("ReplicatedStorage"), game:GetService("Lighting"), game:GetService("VirtualUser"), game:GetService("VirtualInputManager")
@@ -9,6 +9,8 @@ local SafeMode = {
 	KickHook = true,
 	NamecallHook = true,
 	StreamproofParent = true,
+	BehavioralGuard = true,
+	AutoPauseOnSpike = true,
 }
 
 local FNT = (function()
@@ -17,7 +19,7 @@ local FNT = (function()
 end)()
 
 local LocalPlayer, PlayerGui = Players.LocalPlayer, Players.LocalPlayer:WaitForChild("PlayerGui")
-local CONFIG_FILE = "AUREX_SUITE_Config.json"
+local CONFIG_FILE = "VIP_LUXURY.json"
 local SESSION_SLOT, ESP_SLOT = "_rbx_ui_slot_" .. tostring(game.PlaceId), "_rbx_esp_slot_" .. tostring(game.PlaceId)
 
 local function GenSessionId(prefix)
@@ -57,7 +59,15 @@ local Config: { [string]: any } = {
 }
 local LoadedFromFile, SaveHooks, SaveToken, isResettingConfig = false, {}, 0, false
 local Defaults, ClampRanges, SaveConfig, SetConfig, EnforceDeviceRules, SwitchProfile, SyncExtraFlags
-local Guard = { Enabled = true, PanicActive = false, MaxSilentAngleDeg = 45, PanicKey = Enum.KeyCode.End }
+local Guard = {
+	Enabled = true,
+	PanicActive = false,
+	AutoPausedUntil = 0,
+	MaxSilentAngleDeg = 45,
+	MaxRemoteModPerSec = 28,
+	RemoteTimestamps = {},
+	PanicKey = Enum.KeyCode.End,
+}
 local RGB = Color3.fromRGB
 local Theme = { Bg=RGB(6,6,9), Surface=RGB(12,12,17), Surface2=RGB(18,18,25), Stroke=RGB(38,36,46), Text=RGB(248,247,244), Sub=RGB(175,172,166), Muted=RGB(106,104,100), Accent=RGB(228,186,76), Accent2=RGB(255,232,154), AccentDeep=RGB(148,112,32), OnAccent=RGB(12,11,8), Button=RGB(24,24,32) }
 local ColorSwatches = {{name="แดง",hex="FF5A5A"},{name="ส้ม",hex="FF9640"},{name="ทอง",hex="E4BA4C"},{name="เขียว",hex="46E088"},{name="ฟ้า",hex="3CE6FF"},{name="น้ำเงิน",hex="4D8CFF"},{name="ม่วง",hex="B464FF"},{name="ชมพู",hex="FF64C8"},{name="ขาว",hex="F5F5F5"}}
@@ -87,8 +97,20 @@ local App = {
 	FpsOrig={captured=false,lighting={},terrain={},effects={},parts={},textures={}}, ExtraFlags=({} :: { [string]: any }),
 }
 
+local function IsBehaviorPaused()
+	return Guard.PanicActive or (os.clock() < (Guard.AutoPausedUntil or 0))
+end
+local function AllowRemoteModRate()
+	if not SafeMode.BehavioralGuard then return true end
+	local now, list = os.clock(), Guard.RemoteTimestamps
+	while #list > 0 and (now - list[1]) > 1.0 do table.remove(list, 1) end
+	if #list >= (Guard.MaxRemoteModPerSec or 28) then return false end
+	list[#list + 1] = now
+	return true
+end
+
 local function CanSendDesktopInput()
-	return (not DeviceInfo.IsMobile) and (not Guard.PanicActive) and (not App.Destroyed) and (not unloadingLock)
+	return (not DeviceInfo.IsMobile) and (not IsBehaviorPaused()) and (not App.Destroyed) and (not unloadingLock)
 end
 local function SafeMouseButtonEvent(x, y, button, isDown)
 	if not CanSendDesktopInput() then return end
@@ -106,26 +128,23 @@ local function IsPointerInput(i)
 	return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1
 end
 local function IsMoveInput(i)
-	return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement
+	if typeof(i) ~= "InputObject" then return false end
+	local t = i.UserInputType
+	return t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseMovement
 end
 
 local function BindCleanTap(button, callback)
 	local cooldown, lastFireClock = 0.16, 0
 	button.Active = true
-	if button:IsA("GuiButton") then
-		button.Selectable = true
-	end
-
+	if button:IsA("GuiButton") then button.Selectable = true end
 	local function fire()
 		local now = os.clock()
 		if (now - lastFireClock) < cooldown then return end
 		lastFireClock = now
 		task.spawn(function() pcall(callback) end)
 	end
-
 	button.Activated:Connect(fire)
 	button.MouseButton1Click:Connect(fire)
-
 	if DeviceInfo.IsMobile then
 		local touchId, touchStartPos, touchStartClock = nil, Vector2.zero, 0
 		button.InputBegan:Connect(function(input)
@@ -140,24 +159,25 @@ local function BindCleanTap(button, callback)
 				touchId = nil
 				local moved = (Vector2.new(input.Position.X, input.Position.Y) - touchStartPos).Magnitude
 				local held = os.clock() - touchStartClock
-				if input.UserInputState == Enum.UserInputState.End and moved <= 48 and held <= 1.2 then
-					task.defer(fire)
-				end
+				if input.UserInputState == Enum.UserInputState.End and moved <= 48 and held <= 1.2 then task.defer(fire) end
 			end
 		end)
 	end
 end
 
--- Anti-Kick
-local kickState = Env.__AUREX_KICK_HOOK_STATE
-if type(kickState) ~= "table" then kickState = { orig = nil, depth = 0, hooked = false }; Env.__AUREX_KICK_HOOK_STATE = kickState end
+-- Anti-Kick + Auto-Restore on Server Kick
+local kickState = Env.__CORE_KICK_HOOK_STATE
+if type(kickState) ~= "table" then kickState = { orig = nil, depth = 0, hooked = false }; Env.__CORE_KICK_HOOK_STATE = kickState end
 if SafeMode.KickHook then
 	pcall(function()
 		if not kickState.hooked and type(hookfunction) == "function" and type(LocalPlayer.Kick) == "function" then
 			kickState.hooked = true
 			kickState.orig = hookfunction(LocalPlayer.Kick, function(self, ...)
 				if kickState.depth > 0 then return nil end
-				if self == LocalPlayer and Config.AntiKick and not Env.AUREX_UNLOADED then return nil end
+				if self == LocalPlayer and Config.AntiKick and not Env.CORE_UNLOADED then
+					Guard.AutoPausedUntil = os.clock() + 4
+					return nil
+				end
 				kickState.depth += 1
 				local ok, res = pcall(kickState.orig, self, ...)
 				kickState.depth = math.max(0, kickState.depth - 1)
@@ -214,7 +234,8 @@ local function IsAngleWithinLimit(o, d, t, maxDeg)
 	return math.deg(math.acos(math.clamp(c:Dot(g),-1,1))) <= (maxDeg or 45)
 end
 local function CanModifySilentPayload(p, o, t)
-	if Guard.PanicActive or not (Config.SilentAim or Config.PVPSilentAim or Config.BodyToHead or Config.FarmZombieSilent or Config.FarmBossSilent) or type(p) ~= "table" then return false end
+	if IsBehaviorPaused() or not AllowRemoteModRate() then return false end
+	if not (Config.SilentAim or Config.PVPSilentAim or Config.BodyToHead or Config.FarmZombieSilent or Config.FarmBossSilent) or type(p) ~= "table" then return false end
 	local act = p.action; if act ~= nil and act ~= "Fire" and act ~= "Intent" then return false end
 	return IsAngleWithinLimit(o, p.direction, t, (Config.PVPSilentAim or Config.BodyToHead) and math.max(Guard.MaxSilentAngleDeg or 45, 65) or (Guard.MaxSilentAngleDeg or 45))
 end
@@ -226,9 +247,9 @@ pcall(function()
 	if type(b) ~= "table" then return end
 	BallisticsMod, origSpread, origRotate, origGetSpread = b, b.spread, b.rotateSpread, b.getSpread
 	local function factor() return 1 - (math.clamp(App.ExtraFlags.SpreadStrength or 0, 0, 100) / 100) end
-	if type(origSpread) == "function" then b.spread = function(...) local v = origSpread(...); if not App.Destroyed and not Guard.PanicActive and App.ExtraFlags.Spread and (typeof(v)=="Vector2" or typeof(v)=="Vector3" or type(v)=="number") then return v * factor() end; return v end end
-	if type(origGetSpread) == "function" then b.getSpread = function(...) local v = origGetSpread(...); if not App.Destroyed and not Guard.PanicActive and App.ExtraFlags.Spread and type(v)=="number" then return v * factor() end; return v end end
-	if type(origRotate) == "function" then b.rotateSpread = function(dir, yaw, pitch, roll, ...) if not App.Destroyed and not Guard.PanicActive and App.ExtraFlags.Spread then local s = factor(); return origRotate(dir, (yaw or 0)*s, (pitch or 0)*s, (roll or 0)*s, ...) end; return origRotate(dir, yaw, pitch, roll, ...) end end
+	if type(origSpread) == "function" then b.spread = function(...) local v = origSpread(...); if not App.Destroyed and not IsBehaviorPaused() and App.ExtraFlags.Spread and (typeof(v)=="Vector2" or typeof(v)=="Vector3" or type(v)=="number") then return v * factor() end; return v end end
+	if type(origGetSpread) == "function" then b.getSpread = function(...) local v = origGetSpread(...); if not App.Destroyed and not IsBehaviorPaused() and App.ExtraFlags.Spread and type(v)=="number" then return v * factor() end; return v end end
+	if type(origRotate) == "function" then b.rotateSpread = function(dir, yaw, pitch, roll, ...) if not App.Destroyed and not IsBehaviorPaused() and App.ExtraFlags.Spread then local s = factor(); return origRotate(dir, (yaw or 0)*s, (pitch or 0)*s, (roll or 0)*s, ...) end; return origRotate(dir, yaw, pitch, roll, ...) end end
 end)
 
 local function SetCatalogPatch(on)
@@ -257,7 +278,7 @@ local function ApplyMoveMods()
 	if moveGuard or App.Destroyed or unloadingLock then return end; moveGuard = true
 	pcall(function()
 		local h = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"); if not h then return end; CaptureMoveOrig(h)
-		if Guard.PanicActive or App.Destroyed then h.WalkSpeed = MoveOrig.speed; SetJump(h, MoveOrig.jumpPower, MoveOrig.jumpHeight); return end
+		if IsBehaviorPaused() or App.Destroyed then h.WalkSpeed = MoveOrig.speed; SetJump(h, MoveOrig.jumpPower, MoveOrig.jumpHeight); return end
 		local sp = Config.MoveBoost and math.clamp(tonumber(Config.MoveSpeed) or 22, 16, 28) or MoveOrig.speed
 		if h.WalkSpeed ~= sp then h.WalkSpeed = sp end
 		if Config.JumpBoost then local jp = math.clamp(tonumber(Config.JumpPowerVal) or 62, 50, 75); SetJump(h, jp, math.clamp((MoveOrig.jumpHeight>0 and MoveOrig.jumpHeight or 7.2)*(jp/50), 7.2, 12.5))
@@ -271,7 +292,7 @@ Track(LocalPlayer.CharacterAdded:Connect(function(c)
 	if h then CaptureMoveOrig(h); task.defer(ApplyMoveMods) end
 	task.delay(0.5, ApplyErrorLogGuard)
 end))
-Track(RunService.Heartbeat:Connect(function() if not App.Destroyed and not Env.AUREX_UNLOADED and (Config.MoveBoost or Config.JumpBoost or Guard.PanicActive) then ApplyMoveMods() end end))
+Track(RunService.Heartbeat:Connect(function() if not App.Destroyed and not Env.CORE_UNLOADED and (Config.MoveBoost or Config.JumpBoost or IsBehaviorPaused()) then ApplyMoveMods() end end))
 
 local ReloadOrigSpeeds, lastReloadTick, reloadGuard = setmetatable({}, { __mode = "k" }), 0, false
 local function ApplyFastReload()
@@ -279,7 +300,7 @@ local function ApplyFastReload()
 	pcall(function()
 		local h = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
 		local animator = h and h:FindFirstChildOfClass("Animator"); if not animator then return end
-		local active, mult = Config.FastReload and (not Guard.PanicActive) and (not App.Destroyed), math.clamp(tonumber(Config.ReloadSpeed) or 1.25, 1.0, 1.5)
+		local active, mult = Config.FastReload and (not IsBehaviorPaused()) and (not App.Destroyed), math.clamp(tonumber(Config.ReloadSpeed) or 1.25, 1.0, 1.5)
 		for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
 			if (((tr.Animation and tr.Animation.Name or "") .. " " .. tr.Name):lower()):find("reload", 1, true) then
 				if ReloadOrigSpeeds[tr] == nil then ReloadOrigSpeeds[tr] = (tr.Speed > 0) and tr.Speed or 1 end
@@ -289,7 +310,7 @@ local function ApplyFastReload()
 	end)
 	reloadGuard = false
 end
-Track(RunService.Heartbeat:Connect(function() if App.Destroyed or Env.AUREX_UNLOADED or not (Config.FastReload or Guard.PanicActive) then return end; local now = os.clock(); if (now - lastReloadTick) >= 0.15 then lastReloadTick = now; ApplyFastReload() end end))
+Track(RunService.Heartbeat:Connect(function() if App.Destroyed or Env.CORE_UNLOADED or not (Config.FastReload or IsBehaviorPaused()) then return end; local now = os.clock(); if (now - lastReloadTick) >= 0.15 then lastReloadTick = now; ApplyFastReload() end end))
 
 local function CaptureFpsOrig()
 	local o = App.FpsOrig; if o.captured then return end; o.captured = true
@@ -392,7 +413,7 @@ local function UnloadScript()
 	unloadingLock = true
 	App.Destroyed, App.ExtraRunning = true, false
 	Env[SESSION_SLOT] = nil
-	pcall(ApplyMoveMods); pcall(ApplyFastReload); pcall(function() RunService:UnbindFromRenderStep("AUREX_Aimbot") end)
+	pcall(ApplyMoveMods); pcall(ApplyFastReload); pcall(function() RunService:UnbindFromRenderStep("Core_Aimbot") end)
 	if App.firing then local cam=workspace.CurrentCamera; ReleaseAutoFire(cam and cam.ViewportSize.X*0.5 or 0, cam and cam.ViewportSize.Y*0.5 or 0) end
 	for _, c in ipairs(App.Conns) do pcall(function() c:Disconnect() end) end; table.clear(App.Conns)
 	for _, c in ipairs(App.ExtraConns) do pcall(function() c:Disconnect() end) end; table.clear(App.ExtraConns)
@@ -401,7 +422,7 @@ local function UnloadScript()
 	if BallisticsMod then pcall(function() if origSpread then BallisticsMod.spread=origSpread end; if origRotate then BallisticsMod.rotateSpread=origRotate end; if origGetSpread then BallisticsMod.getSpread=origGetSpread end end) end
 	pcall(SetCatalogPatch, false)
 	if Env[ESP_SLOT] then local ef = Env[ESP_SLOT]; Env[ESP_SLOT] = nil; pcall(ef) end
-	Env.AUREX_HOOKED_NAMECALL,Env.AUREX_PVP_RAY_HOOKED,Env.AUREX_UNLOADED,Env.AUREX_MAIN_LOADED = false,false,true,false
+	Env.CORE_HOOKED_NAMECALL,Env.CORE_PVP_RAY_HOOKED,Env.CORE_UNLOADED,Env.CORE_MAIN_LOADED = false,false,true,false
 	local guis = {App.Screen,App.ToggleGui,App.StatsGui,App.EspGui,App.FovGui,App.CrosshairGui,App.MobileGui}
 	App.Screen = nil
 	for _, g in ipairs(guis) do pcall(function() if g then g:Destroy() end end) end
@@ -412,15 +433,23 @@ end
 Track(Players.LocalPlayer.OnTeleport:Connect(function(state)
 	if state == Enum.TeleportState.Started and not unloadingLock then task.defer(UnloadScript) end
 end))
+Track(GuiService.ErrorMessageChanged:Connect(function(msg)
+	if SafeMode.AutoPauseOnSpike and not App.Destroyed and tostring(msg or "") ~= "" then
+		Guard.AutoPausedUntil = os.clock() + 5
+		App.CurrentTarget, App.LockedTarget, App.CurrentFarmTarget = nil, nil, nil
+		ReleaseAutoFire(0, 0)
+		pcall(ApplyMoveMods)
+	end
+end))
 
 pcall(function()
-	RunService:UnbindFromRenderStep("AUREX_Aimbot")
-	local names = {"AUREX_SUITE_UI","AUREX_SUITE_Floating","AUREX_SUITE_Stats","AUREX_SUITE_ESP","AUREX_SUITE_FOV","AUREX_SUITE_Crosshair","AUREX_SUITE_Mobile"}
+	RunService:UnbindFromRenderStep("Core_Aimbot")
+	local names = {"Suite_UI","Suite_Floating","Suite_Stats","Suite_ESP","Suite_FOV","Suite_Crosshair","Suite_Mobile"}
 	for _, v in ipairs(PlayerGui:GetChildren()) do if table.find(names,v.Name) then v:Destroy() end end
 	local ep = GetGuiRoot(false); if ep then for _, n in ipairs(names) do local o=ep:FindFirstChild(n); if o then o:Destroy() end end end
 end)
 
-Env.AUREX_UNLOADED = false
+Env.CORE_UNLOADED = false
 App.Screen = MakeGui(GenSessionId("CorePackages_"),999998,true)
 
 local CrosshairRefs = {}
@@ -483,7 +512,7 @@ local function CollectInfectedModels()
 	end; return InfectedCache
 end
 local function GetBestFarmTarget(cam,c2,fov)
-	if Guard.PanicActive or not (Config.FarmZombieSilent or Config.FarmBossSilent) then return nil end
+	if IsBehaviorPaused() or not (Config.FarmZombieSilent or Config.FarmBossSilent) then return nil end
 	local pos0,best,bd = cam.CFrame.Position,nil,fov
 	for _, m in ipairs(CollectInfectedModels()) do
 		local k,h,pt = ClassifyInfected(m)
@@ -518,7 +547,7 @@ local function GetBestTarget(cam,c2,fov)
 	end; return best
 end
 local function SanitizeSpreadPayload(p)
-	if Guard.PanicActive or type(p)~="table" or not App.ExtraFlags.Spread then return end; local k=(App.ExtraFlags.SpreadStrength or 0)/100
+	if IsBehaviorPaused() or type(p)~="table" or not App.ExtraFlags.Spread then return end; local k=(App.ExtraFlags.SpreadStrength or 0)/100
 	for key, v in pairs(p) do if type(key)=="string" and type(v)=="number" then local lk=key:lower(); if lk:find("spread",1,true) or lk:find("cone",1,true) or lk:find("recoil",1,true) or lk:find("bloom",1,true) or lk:find("deviation",1,true) then p[key]=v*(1-k) end end end
 end
 local function PVP_GetHeadPart(ch)
@@ -531,7 +560,7 @@ local function PVP_IsEnemyPlayer(plr)
 end
 local function PVP_RollHeadshot() return math.random(1,100)<=math.clamp(tonumber(Config.PVPHeadChance) or 100,0,100) end
 local function PVP_ResolveSilentTarget(fb)
-	if Guard and Guard.PanicActive then return fb end
+	if IsBehaviorPaused() then return fb end
 	if Config.BodyToHead and fb and fb.Parent then
 		local m=fb:IsA("Model") and fb or fb:FindFirstAncestorOfClass("Model"); local plr=m and Players:GetPlayerFromCharacter(m)
 		if (not Config.BodyToHeadPlayersOnly) or (plr and PVP_IsEnemyPlayer(plr)) then if PVP_RollHeadshot() and m then local hd=PVP_GetHeadPart(m); if hd then return hd end end end
@@ -547,15 +576,15 @@ local function PVP_ResolveSilentTarget(fb)
 end
 
 -- __namecall hook
-local ncState = Env.__AUREX_NC_HOOK_STATE
-if type(ncState) ~= "table" then ncState = { depth = 0, hooked = false }; Env.__AUREX_NC_HOOK_STATE = ncState end
+local ncState = Env.__CORE_NC_HOOK_STATE
+if type(ncState) ~= "table" then ncState = { depth = 0, hooked = false }; Env.__CORE_NC_HOOK_STATE = ncState end
 if SafeMode.NamecallHook then
 	task.defer(function()
-		if App.Destroyed or Env.AUREX_UNLOADED then return end
+		if App.Destroyed or Env.CORE_UNLOADED then return end
 		if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function" and not ncState.hooked then
 			local ok, err = pcall(function()
 				local prev; prev = hookmetamethod(game, "__namecall", function(self, ...)
-					if ncState.depth > 0 or App.Destroyed or Env.AUREX_UNLOADED or Guard.PanicActive then return prev(self, ...) end
+					if ncState.depth > 0 or App.Destroyed or Env.CORE_UNLOADED or IsBehaviorPaused() then return prev(self, ...) end
 					local callerOk, isCaller = pcall(checkcaller)
 					if callerOk and isCaller then return prev(self, ...) end
 					local m = getnamecallmethod()
@@ -589,9 +618,9 @@ if SafeMode.NamecallHook then
 					return prev(self, ...)
 				end)
 				ncState.hooked = (prev ~= nil)
-				App.oldNamecall, Env.AUREX_HOOKED_NAMECALL, App.SilentHookSuccess = prev, true, (prev ~= nil)
+				App.oldNamecall, Env.CORE_HOOKED_NAMECALL, App.SilentHookSuccess = prev, true, (prev ~= nil)
 			end)
-			if not ok then App.SilentHookSuccess = false; warn("[AUREX SUITE] Silent Aim hook failed: " .. tostring(err)) end
+			if not ok then App.SilentHookSuccess = false; warn("[Suite] Silent Aim hook failed: " .. tostring(err)) end
 		elseif ncState.hooked then
 			App.SilentHookSuccess = true
 		end
@@ -624,12 +653,12 @@ do
 	App.FovCircle = New("Frame",{BackgroundTransparency=1,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(180,180),Active=false},App.FovGui); Corner(App.FovCircle,9999)
 	App.FovStroke = Stroke(App.FovCircle,Theme.Accent,1.5,0.3)
 end
-RunService:BindToRenderStep("AUREX_Aimbot",Enum.RenderPriority.Last.Value,function(dt)
-	if App.Destroyed or Env.AUREX_UNLOADED then return end
+RunService:BindToRenderStep("Core_Aimbot",Enum.RenderPriority.Last.Value,function(dt)
+	if App.Destroyed or Env.CORE_UNLOADED then return end
 	local cam = workspace.CurrentCamera; local c2 = cam and Vector2.new(cam.ViewportSize.X*0.5,cam.ViewportSize.Y*0.5) or Vector2.zero
 	local mobileAllowed = DeviceInfo.IsMobile and Config.MobileAimbot
-	local active = (not Guard.PanicActive) and (Config.Aimbot or Config.SilentAim or mobileAllowed)
-	App.CurrentFarmTarget = (cam and not Guard.PanicActive and (Config.FarmZombieSilent or Config.FarmBossSilent)) and GetBestFarmTarget(cam,c2,Config.FarmFOV) or nil
+	local active = (not IsBehaviorPaused()) and (Config.Aimbot or Config.SilentAim or mobileAllowed)
+	App.CurrentFarmTarget = (cam and not IsBehaviorPaused() and (Config.FarmZombieSilent or Config.FarmBossSilent)) and GetBestFarmTarget(cam,c2,Config.FarmFOV) or nil
 	local show = active and Config.ShowFOV; if App.FovGui then App.FovGui.Enabled = show end
 	local mh = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
 	if not active or not cam or UIS:GetFocusedTextBox()~=nil or (mh and mh.Health<=0) then App.CurrentTarget,App.LockedTarget=nil,nil; ReleaseAutoFire(c2.X,c2.Y); return end
@@ -643,7 +672,7 @@ RunService:BindToRenderStep("AUREX_Aimbot",Enum.RenderPriority.Last.Value,functi
 	if wa and not Config.SilentAim then
 		if (not DeviceInfo.IsMobile) and Config.AimMode=="Mouse" and HasMouseMoveRel then local dx,dy=ComputeMouseDelta(cam,c2,t.screenPos,dt); mousemoverel(dx,dy) else ApplyCameraLock(cam,c2,t.screenPos,t.aimPos,dt) end
 	end
-	if (not DeviceInfo.IsMobile) and (not Guard.PanicActive) and Config.AutoFire and t~=nil and (wa or (Config.SilentAim and pk)) then
+	if (not DeviceInfo.IsMobile) and (not IsBehaviorPaused()) and Config.AutoFire and t~=nil and (wa or (Config.SilentAim and pk)) then
 		if not App.firing then App.firing=true; SafeMouseButtonEvent(c2.X,c2.Y,0,true) end
 	else ReleaseAutoFire(c2.X,c2.Y) end
 end)
@@ -724,7 +753,7 @@ local function UpdateItemsESP(cp)
 	end
 	PruneEntries(App.itemEntries, seen, false)
 end
-task.spawn(function() while not App.Destroyed and not Env.AUREX_UNLOADED do local cam=workspace.CurrentCamera; if cam and not Guard.PanicActive then local cp=cam.CFrame.Position; if Config.ESPPlayers or next(App.playerEntries) or next(App.highlights) then pcall(UpdatePlayersESP,cp) end; if Config.ESPZombies or next(App.zombieEntries) then pcall(UpdateZombiesESP,cp) end; if Config.ESPItems or next(App.itemEntries) then pcall(UpdateItemsESP,cp) end end; task.wait(0.5) end end)
+task.spawn(function() while not App.Destroyed and not Env.CORE_UNLOADED do local cam=workspace.CurrentCamera; if cam and not Guard.PanicActive then local cp=cam.CFrame.Position; if Config.ESPPlayers or next(App.playerEntries) or next(App.highlights) then pcall(UpdatePlayersESP,cp) end; if Config.ESPZombies or next(App.zombieEntries) then pcall(UpdateZombiesESP,cp) end; if Config.ESPItems or next(App.itemEntries) then pcall(UpdateItemsESP,cp) end end; task.wait(0.5) end end)
 
 local BW,BH,SW,UI_BASE_SCALE = 750,588,176,0.85
 local function ViewSize() local s=App.Screen and App.Screen.AbsoluteSize or Vector2.zero; return (s.X>0 and s.Y>0) and s or (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280,720)) end
@@ -736,8 +765,9 @@ local function GetScaledBounds(t)
 	local s = ViewSize()
 	local sc = (t == App.Main and App.MainScale) and App.MainScale.Scale or 1
 	local raw = t.AbsoluteSize
-	local w = (raw.X > 0) and raw.X or ((t == App.Main and BW or 50) * sc)
-	local h = (raw.Y > 0) and raw.Y or ((t == App.Main and BH or 50) * sc)
+	local w = (raw.X > 0) and (raw.X * (t == App.Main and 1 or 1)) or ((t == App.Main and BW or 50) * sc)
+	local h = (raw.Y > 0) and (raw.Y * (t == App.Main and 1 or 1)) or ((t == App.Main and BH or 50) * sc)
+	if t == App.Main and raw.X == BW then w, h = BW * sc, BH * sc end
 	return s, w, h
 end
 local function ClampCenterToScreen(cx, cy, target)
@@ -765,36 +795,119 @@ local function SavePosition(t,kx,ky)
 	t.Position=UDim2.fromScale(fx,fy); SetConfig(kx,math.floor(fx*10000)/10000); SetConfig(ky,math.floor(fy*10000)/10000)
 end
 local function MakeDraggable(handle,target,kx,ky,onClick,opts)
-	opts=opts or {}; local th,activeInput,drag,moved,sp,sc = opts.threshold or 12,nil,false,false,Vector2.zero,Vector2.zero
-	handle.InputBegan:Connect(function(i)
-		if drag or not IsPointerInput(i) then return end
-		activeInput,drag,moved,sp=i,true,false,Vector2.new(i.Position.X,i.Position.Y)
-		local sz,ap=target.AbsoluteSize,target.AnchorPoint; sc=target.AbsolutePosition+Vector2.new(sz.X*ap.X,sz.Y*ap.Y)
-		if target==App.Main then App.isDraggingMain=true end; if opts.onPress then opts.onPress() end
-	end)
-	Track(UIS.InputChanged:Connect(function(i)
-		if not drag or not IsMoveInput(i) then return end
-		if i.UserInputType == Enum.UserInputType.Touch then
-			if activeInput and i ~= activeInput then return end
-		elseif activeInput and activeInput.UserInputType ~= Enum.UserInputType.MouseButton1 then
-			return
+	opts = opts or {}
+	local th = opts.threshold or 5
+	local dragging, moved, isTouch = false, false, false
+	local pressPos, startCenter = Vector2.zero, Vector2.zero
+
+	handle.Active = true
+	if handle:IsA("GuiButton") then
+		handle.AutoButtonColor = false
+	end
+
+	local function getPointerPos(input)
+		if input and input.UserInputType == Enum.UserInputType.Touch then
+			return Vector2.new(input.Position.X, input.Position.Y)
 		end
-		local d=Vector2.new(i.Position.X,i.Position.Y)-sp
-		if not moved and d.Magnitude>th then moved=true; if opts.onDragStart then opts.onDragStart() end end
-		if moved then local nx,ny=ClampCenterToScreen(sc.X+d.X,sc.Y+d.Y,target); target.Position=UDim2.fromOffset(nx,ny) end
-	end))
-	Track(UIS.InputEnded:Connect(function(i)
-		if not drag then return end
-		if i.UserInputType == Enum.UserInputType.Touch then
-			if activeInput and i ~= activeInput then return end
-		elseif i.UserInputType ~= Enum.UserInputType.MouseButton1 then
-			return
+		local ok, loc = pcall(function() return UIS:GetMouseLocation() end)
+		if ok and loc then
+			return Vector2.new(loc.X, loc.Y)
 		end
-		local wm=moved; drag,moved,activeInput=false,false,nil
-		if target==App.Main then App.isDraggingMain=false end
-		if wm then SavePosition(target,kx,ky) end; if opts.onRelease then opts.onRelease(wm) end; if not wm and onClick then onClick() end
+		return input and Vector2.new(input.Position.X, input.Position.Y) or Vector2.zero
+	end
+
+	local function beginDrag(input)
+		if dragging then return end
+		if input and not IsPointerInput(input) then return end
+		isTouch = (input and input.UserInputType == Enum.UserInputType.Touch) or false
+		dragging = true
+		moved = false
+		pressPos = getPointerPos(input)
+
+		local vs = ViewSize()
+		if target == App.Main then
+			local cx = (Config.WindowX or 0.5) * vs.X
+			local cy = (Config.WindowY or 0.52) * vs.Y
+			startCenter = Vector2.new(cx, cy)
+			App.isDraggingMain = true
+		elseif target == App.Float then
+			local cx = (Config.FloatX or 0.04) * vs.X
+			local cy = (Config.FloatY or 0.25) * vs.Y
+			startCenter = Vector2.new(cx, cy)
+		elseif target == App.StatsBox then
+			local cx = (Config.StatsX or 0.5) * vs.X
+			local cy = (Config.StatsY or 0.045) * vs.Y
+			startCenter = Vector2.new(cx, cy)
+		else
+			local sz, ap = target.AbsoluteSize, target.AnchorPoint
+			startCenter = target.AbsolutePosition + Vector2.new(sz.X * ap.X, sz.Y * ap.Y)
+		end
+
+		if opts.onPress then pcall(opts.onPress) end
+	end
+
+	local function stepDrag(input)
+		if not dragging then return end
+		if input ~= nil and not IsMoveInput(input) then return end
+		if isTouch and input and input.UserInputType == Enum.UserInputType.MouseMovement then return end
+		if (not isTouch) and input and input.UserInputType == Enum.UserInputType.Touch then return end
+
+		local cur = getPointerPos(input)
+		local delta = cur - pressPos
+		if not moved and delta.Magnitude > th then
+			moved = true
+			if opts.onDragStart then pcall(opts.onDragStart) end
+		end
+		if moved then
+			local nx, ny = ClampCenterToScreen(startCenter.X + delta.X, startCenter.Y + delta.Y, target)
+			target.Position = UDim2.fromOffset(nx, ny)
+			local vs = ViewSize()
+			if vs.X > 0 and vs.Y > 0 and kx and ky then
+				Config[kx] = math.clamp(nx / vs.X, 0.02, 0.98)
+				Config[ky] = math.clamp(ny / vs.Y, 0.02, 0.98)
+			end
+		end
+	end
+
+	local function endDrag(input)
+		if not dragging then return end
+		if input then
+			if isTouch and input.UserInputType ~= Enum.UserInputType.Touch then return end
+			if (not isTouch) and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+		end
+		local wasMoved = moved
+		dragging, moved, isTouch = false, false, false
+		if target == App.Main then
+			App.isDraggingMain = false
+		end
+		if wasMoved then
+			SavePosition(target, kx, ky)
+		end
+		if opts.onRelease then pcall(opts.onRelease, wasMoved) end
+		if (not wasMoved) and onClick then
+			task.spawn(function() pcall(onClick) end)
+		end
+	end
+
+	Track(handle.InputBegan:Connect(beginDrag))
+	if handle:IsA("GuiButton") then
+		Track(handle.MouseButton1Down:Connect(function()
+			if not DeviceInfo.IsMobile then beginDrag(nil) end
+		end))
+		Track(handle.MouseButton1Up:Connect(function()
+			if not DeviceInfo.IsMobile then endDrag(nil) end
+		end))
+	end
+
+	Track(UIS.InputChanged:Connect(stepDrag))
+	Track(RunService.RenderStepped:Connect(function()
+		if dragging and (not isTouch) then
+			stepDrag(nil)
+		end
 	end))
+	Track(UIS.InputEnded:Connect(endDrag))
 end
+
 local function PlayAnim(open)
 	App.AnimToken+=1; local tok,t = App.AnimToken,TargetScale(); App.Opening=true
 	if open then
@@ -841,12 +954,12 @@ end
 do
 	App.Main = New("Frame",{Name="Main",Size=UDim2.fromOffset(BW,BH),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.52),BorderSizePixel=0,BackgroundTransparency=1,Active=false,Visible=false,ZIndex=2},App.Screen)
 	App.Deco = New("Frame",{Name="Deco",Size=UDim2.new(1,-100,1,-84),Position=UDim2.fromOffset(88,72),BorderSizePixel=0,BackgroundColor3=Theme.Bg,BackgroundTransparency=0.02,ClipsDescendants=true,Active=false,ZIndex=1},App.Main); Corner(App.Deco,18)
-	New("TextLabel",{Size=UDim2.fromOffset(500,100),AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-18,1,-6),BackgroundTransparency=1,Text="AUREX SUITE",Font=FNT.B,TextSize=68,TextColor3=Theme.Accent,TextXAlignment=Enum.TextXAlignment.Right,TextTransparency=0.94,Active=false,ZIndex=1},App.Deco)
+	New("TextLabel",{Size=UDim2.fromOffset(500,100),AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-18,1,-6),BackgroundTransparency=1,Text="Suite SHOP",Font=FNT.B,TextSize=68,TextColor3=Theme.Accent,TextXAlignment=Enum.TextXAlignment.Right,TextTransparency=0.94,Active=false,ZIndex=1},App.Deco)
 	local inner = New("Frame",{Size=UDim2.new(1,-8,1,-8),Position=UDim2.fromOffset(4,4),BackgroundTransparency=1,Active=false,ZIndex=2},App.Deco); Corner(inner,15); Stroke(inner,Theme.Accent,1,0.86); AddHudBrackets(inner,10,Theme.Accent2,0.4)
 	New("UIGradient",{Rotation=45,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Theme.Accent),ColorSequenceKeypoint.new(0.5,Theme.Accent2),ColorSequenceKeypoint.new(1,Theme.Stroke)})},Stroke(App.Deco,Color3.new(1,1,1),1.5,0.15))
 	App.MainScale = New("UIScale",{Scale=0.85},App.Main); Track(App.Screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() ApplyScale(false) end))
 
-	local Top = New("Frame",{Size=UDim2.new(1,-56,0,56),Position=UDim2.fromOffset(28,8),BackgroundColor3=Theme.Bg,BorderSizePixel=0,BackgroundTransparency=0,ClipsDescendants=true,Active=true,ZIndex=20},App.Main); Corner(Top,18)
+	local Top = New("TextButton",{Size=UDim2.new(1,-56,0,56),Position=UDim2.fromOffset(28,8),BackgroundColor3=Theme.Bg,BorderSizePixel=0,BackgroundTransparency=0,ClipsDescendants=true,Text="",AutoButtonColor=false,Active=true,ZIndex=20},App.Main); Corner(Top,18)
 	New("UIGradient",{Rotation=0,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Theme.Stroke),ColorSequenceKeypoint.new(0.5,Theme.Accent2),ColorSequenceKeypoint.new(1,Theme.Stroke)})},Stroke(Top,Color3.new(1,1,1),1.4,0.2))
 	local Badge = New("Frame",{Size=UDim2.fromOffset(36,36),Position=UDim2.fromOffset(13,10),BackgroundColor3=Theme.Surface2,BorderSizePixel=0,Active=false,ZIndex=22},Top); Corner(Badge,10); Stroke(Badge,Theme.Accent2,1.2,0.25)
 	local BadgeZ = Text(Badge,"Z",18,FNT.B,Color3.new(1,1,1),Enum.TextXAlignment.Center); BadgeZ.Size,BadgeZ.ZIndex=UDim2.fromScale(1,1),23; GoldGrad(BadgeZ,35)
@@ -1158,7 +1271,7 @@ end
 
 local HomeUI = {PerfBar={},PerfHist={},sessionStart=os.time()}
 do
-	local Home = MakePage("Home","หน้าหลัก","AUREX SUITE  •  อุปกรณ์: "..DeviceInfo.Label)
+	local Home = MakePage("Home","หน้าหลัก","VIP LUXURY  •  อุปกรณ์: "..DeviceInfo.Label)
 	local Hero = Panel(Home,UDim2.new(1,0,0,84)); Tint(Hero); AddHudBrackets(Hero,9,Theme.Accent2,0.45)
 	HomeUI.HeroSub=Text(Hero,"",11,FNT.M,"Muted"); HomeUI.HeroSub.Position,HomeUI.HeroSub.Size=UDim2.fromOffset(20,14),UDim2.new(0.6,0,0,16)
 	HomeUI.HeroName=Text(Hero,LocalPlayer.DisplayName,24,FNT.B,Color3.new(1,1,1)); HomeUI.HeroName.Position,HomeUI.HeroName.Size=UDim2.fromOffset(20,32),UDim2.new(0.6,0,0,38); GoldGrad(HomeUI.HeroName,0)
@@ -1267,11 +1380,11 @@ do
 	local P = MakePage("Extra","ฟังก์ชันเสริม","Auto Med • Recoil / Spread • Fast Pickup • Move/Jump • Fast Reload"); AddSearchBar(P,"ค้นหา Extra...")
 	local EX = {flags=App.ExtraFlags,lastMed=0,lastPitch=nil,lastAfk=0,pickupInitDone=false,keyMap={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six},medWords={"ยา","ปฐมพยาบาล","ผ้าพัน","เข็ม","มอร์ฟีน","bandage","medkit","medic","syringe","morphine","painkiller","antibiotic","heal","firstaid","salve","antidote","vitamin"}}
 	local function HudSlots() local out,q={},PlayerGui:FindFirstChild("WarZGameplayHUD") and PlayerGui.WarZGameplayHUD:FindFirstChild("Quickslots"); if not q then return out end; for i=1,6 do local s=q:FindFirstChild("Slot"..i); local nm,qty=s and s:FindFirstChild("ItemName"),s and s:FindFirstChild("Quantity"); if nm and nm.Text~="" then local l,m=nm.Text:lower(),false; for _, w in ipairs(EX.medWords) do if l:find(w,1,true) then m=true; break end end; out[i]={qty=qty and tonumber(qty.Text) or 0,med=m} end end; return out end
-	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.AutoMed and (not DeviceInfo.IsMobile) and not Guard.PanicActive then pcall(function() local h=LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"); if h and h.Health>0 and h.Health<=EX.flags.HealAt and (os.clock()-EX.lastMed)>=EX.flags.MedDelay then local slots=HudSlots(); local tot,best,bq=0,nil,-1; for i, s in pairs(slots) do if s.med then tot+=s.qty; if s.qty>bq then best,bq=i,s.qty end end end; if tot>EX.flags.Keep and best and EX.keyMap[best] then SafeKeyPress(EX.keyMap[best],true); task.wait(0.05); SafeKeyPress(EX.keyMap[best],false); EX.lastMed=os.clock() end end end) end; task.wait(0.25) end end)
-	App.ExtraConns[#App.ExtraConns+1] = RunService.RenderStepped:Connect(function() if App.Destroyed or Env.AUREX_UNLOADED or not EX.flags.Recoil or Guard.PanicActive then EX.lastPitch=nil; return end; local cam=workspace.CurrentCamera; if not cam then return end; local cf=cam.CFrame; local p=math.asin(math.clamp(cf.LookVector.Y,-1,1)); if EX.lastPitch then local d=p-EX.lastPitch; if d>0.0006 then local c=d*((EX.flags.RecoilStrength or 0)/100); cam.CFrame=cf*CFrame.Angles(-c,0,0); p-=c end end; EX.lastPitch=p end)
+	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.AutoMed and (not DeviceInfo.IsMobile) and not IsBehaviorPaused() then pcall(function() local h=LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"); if h and h.Health>0 and h.Health<=EX.flags.HealAt and (os.clock()-EX.lastMed)>=EX.flags.MedDelay then local slots=HudSlots(); local tot,best,bq=0,nil,-1; for i, s in pairs(slots) do if s.med then tot+=s.qty; if s.qty>bq then best,bq=i,s.qty end end end; if tot>EX.flags.Keep and best and EX.keyMap[best] then SafeKeyPress(EX.keyMap[best],true); task.wait(0.05); SafeKeyPress(EX.keyMap[best],false); EX.lastMed=os.clock() end end end) end; task.wait(0.25) end end)
+	App.ExtraConns[#App.ExtraConns+1] = RunService.RenderStepped:Connect(function() if App.Destroyed or Env.CORE_UNLOADED or not EX.flags.Recoil or IsBehaviorPaused() then EX.lastPitch=nil; return end; local cam=workspace.CurrentCamera; if not cam then return end; local cf=cam.CFrame; local p=math.asin(math.clamp(cf.LookVector.Y,-1,1)); if EX.lastPitch then local d=p-EX.lastPitch; if d>0.0006 then local c=d*((EX.flags.RecoilStrength or 0)/100); cam.CFrame=cf*CFrame.Angles(-c,0,0); p-=c end end; EX.lastPitch=p end)
 	local function EnsurePickupModules() if EX.pickupInitDone then return end; EX.pickupInitDone=true; pcall(function() local m=ReplicatedStorage:FindFirstChild("WarZSession") and ReplicatedStorage.WarZSession:FindFirstChild("PickupTargetResolver"); local PTR=(m and m:IsA("ModuleScript")) and require(m) or nil; if type(PTR)=="table" then PTR.ScanSeconds,PTR.AimPaddingPixels=0.01,260 end end) end
-	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.FastPick and not Guard.PanicActive then EnsurePickupModules(); pcall(function() local r,d=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart"),workspace:FindFirstChild("WarZWorldDrops"); if r and d and firetouchinterest then local rad,rp=EX.flags.PickRange or 40,r.Position; for _, x in ipairs(d:GetChildren()) do local pp=x:FindFirstChild("PickupPoint"); if pp and pp:IsA("BasePart") and math.abs(pp.Position.X-rp.X)<=rad and math.abs(pp.Position.Z-rp.Z)<=rad and (pp.Position-rp).Magnitude<=rad then firetouchinterest(r,pp,0); firetouchinterest(r,pp,1) end end end end) end; task.wait(math.clamp(EX.flags.PickSpeed or 0.12,0.15,1)) end end)
-	App.ExtraConns[#App.ExtraConns+1] = LocalPlayer.Idled:Connect(function() if App.Destroyed or Env.AUREX_UNLOADED or not Config.AntiAFK then return end; local now=os.clock(); if (now-EX.lastAfk)>=10 then EX.lastAfk=now; pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end end)
+	task.spawn(function() while App.ExtraRunning and not App.Destroyed do if EX.flags.FastPick and not IsBehaviorPaused() then EnsurePickupModules(); pcall(function() local r,d=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart"),workspace:FindFirstChild("WarZWorldDrops"); if r and d and firetouchinterest then local rad,rp=EX.flags.PickRange or 40,r.Position; for _, x in ipairs(d:GetChildren()) do local pp=x:FindFirstChild("PickupPoint"); if pp and pp:IsA("BasePart") and math.abs(pp.Position.X-rp.X)<=rad and math.abs(pp.Position.Z-rp.Z)<=rad and (pp.Position-rp).Magnitude<=rad then firetouchinterest(r,pp,0); firetouchinterest(r,pp,1) end end end end) end; task.wait(math.clamp(EX.flags.PickSpeed or 0.12,0.15,1)) end end)
+	App.ExtraConns[#App.ExtraConns+1] = LocalPlayer.Idled:Connect(function() if App.Destroyed or Env.CORE_UNLOADED or not Config.AntiAFK then return end; local now=os.clock(); if (now-EX.lastAfk)>=10 then EX.lastAfk=now; pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end end)
 	Section(P,"ปั้มยา Auto"); Toggle(P,{key="AutoMed",title="ปั้มยาออโต้",desc="ใช้ยาเมื่อ HP ต่ำ (เฉพาะ PC)",callback=function(v) EX.flags.AutoMed=v end}); Slider(P,{key="MedKeep",title="เหลือยาไว้",desc="ชิ้น",min=0,max=20,step=1,callback=function(v) EX.flags.Keep=v end}); Slider(P,{key="HealAt",title="ใช้ยาเมื่อ HP <=",desc="เกณฑ์เลือด",min=10,max=95,step=1,callback=function(v) EX.flags.HealAt=v end}); Slider(P,{key="MedDelay",title="หน่วงใช้ยา",desc="วินาที",min=1,max=10,step=0.1,suffix=" s",callback=function(v) EX.flags.MedDelay=v end}); InfoLabel(P,"คูลดาวน์ยาของเกม = 4 วิ + grace 0.5")
 	Section(P,"ลดดีด / ลดกระจาย"); Toggle(P,{key="Recoil",title="ลดดีด",desc="ชดเชยแรงดีด",badge="risk",callback=function(v) EX.flags.Recoil=v end}); Slider(P,{key="RecoilStrength",title="แรงชดเชยดีด %",desc="0 - 100%",min=0,max=100,step=5,suffix="%",callback=function(v) EX.flags.RecoilStrength=v end}); Toggle(P,{key="Spread",title="ลดกระจาย",desc="ลด spread ใน payload และ Ballistics",badge="risk",callback=function(v) EX.flags.Spread=v end}); Slider(P,{key="SpreadStrength",title="ลดกระจาย %",desc="0 - 100%",min=0,max=100,step=5,suffix="%",callback=function(v) EX.flags.SpreadStrength=v end}); Toggle(P,{key="CatalogPatch",title="แพตช์ ItemCatalog (ลึก)",desc="ปรับค่า recoil/spread ในคลังไอเทมเป็น 0",badge="risk",callback=SetCatalogPatch})
 	Section(P,"ดูดของไว"); Toggle(P,{key="FastPick",title="ดูดของไว",desc="ดึงของในระยะ",badge="risk",callback=function(v) EX.flags.FastPick=v; if v then EnsurePickupModules() end end}); Slider(P,{key="PickRange",title="ระยะดูด",desc="studs",min=5,max=200,step=5,suffix=" s",callback=function(v) EX.flags.PickRange=v end}); Slider(P,{key="PickSpeed",title="ความเร็ว",desc="วิ/รอบ",min=0.05,max=1,step=0.01,suffix=" s",callback=function(v) EX.flags.PickSpeed=v end})
@@ -1355,7 +1468,7 @@ CatGroup("ระบบ"); Category("ตั้งค่า","Settings","ring")
 do
 	App.ToggleGui = MakeGui(GenSessionId("Float_"),999999,true)
 	App.Float = New("Frame",{Size=UDim2.fromOffset(50,50),AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.04,0.25),BackgroundTransparency=1,Active=true},App.ToggleGui)
-	local ZS = New("TextButton",{Size=UDim2.fromScale(1,1),BackgroundColor3=Theme.Bg,Text="Z",Font=FNT.B,TextSize=24,TextColor3=Color3.new(1,1,1),BorderSizePixel=0,AutoButtonColor=false,Active=true},App.Float); Corner(ZS,14); GoldGrad(ZS,35)
+	local ZS = New("TextButton",{Size=UDim2.fromScale(1,1),BackgroundColor3=Theme.Bg,Text="Z",Font=FNT.B,TextSize=24,TextColor3=Color3.new(1,1,1),BorderSizePixel=0,AutoButtonColor=false,Active=true,ZIndex=10},App.Float); Corner(ZS,14); GoldGrad(ZS,35)
 	New("UIGradient",{Rotation=45,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Theme.Accent),ColorSequenceKeypoint.new(0.5,Theme.Accent2),ColorSequenceKeypoint.new(1,Theme.AccentDeep)})},Stroke(ZS,Color3.new(1,1,1),2,0.05))
 	App.FloatApplyPosition = function() local s = ViewSize(); local cx, cy = ClampCenterToScreen((Config.FloatX or 0.04) * s.X, (Config.FloatY or 0.25) * s.Y, App.Float); App.Float.Position=UDim2.fromOffset(cx,cy) end
 	MakeDraggable(ZS,App.Float,"FloatX","FloatY",function() if not Guard.PanicActive then SetWindow(not Config.WindowVisible) end end,{threshold=10})
@@ -1393,7 +1506,7 @@ ClampRanges = {
 
 local function ProfilePath(name)
 	local safe = tostring(name or "Default"):gsub("[^%w_%-]", "")
-	return (safe == "" or safe == "Default") and CONFIG_FILE or ("AUREX_SUITE_" .. safe .. ".json")
+	return (safe == "" or safe == "Default") and CONFIG_FILE or ("Suite_" .. safe .. ".json")
 end
 
 local function LoadProfileFile(path)
