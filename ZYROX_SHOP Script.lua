@@ -39,7 +39,7 @@ local DeviceInfo = (function()
 	return { IsMobile = isMobile, Label = isMobile and "Mobile" or (console and "Console" or "PC") }
 end)()
 
-local Config = {
+local Config: { [string]: any } = {
 	AntiKick = true, AntiDetect = true, AntiAFK = true, Streamproof = true, CatalogPatch = false,
 	SilentAim = false, PVPSilentAim = false, AutoFire = false, BodyToHead = false, BodyToHeadPlayersOnly = false, BodyToHeadPart = "Head",
 	PVPTeamCheck = false, PVPHeadChance = 100, PVPFOV = 160, PVPMaxDist = 900,
@@ -94,7 +94,7 @@ local App = {
 	AnimToken=0, ActiveToast=nil, CurrentTab=nil, FloatApplyPosition=nil, RestoreBoostFPS=nil,
 	Conns={}, ExtraConns={}, Refreshers={}, StatusCheckers={}, Pages={}, TabList={}, SectionsByPage={}, Collapsed={},
 	playerEntries={}, itemEntries={}, zombieEntries={}, highlights={}, Metrics={fps=60,ping=0}, ExtraRunning=true,
-	FpsOrig={captured=false,lighting={},terrain={},effects={},parts={},textures={}}, ExtraFlags={},
+	FpsOrig={captured=false,lighting={},terrain={},effects={},parts={},textures={}}, ExtraFlags=({} :: { [string]: any }),
 }
 
 local function IsBehaviorPaused()
@@ -170,7 +170,7 @@ local kickState = Env.__CORE_KICK_HOOK_STATE
 if type(kickState) ~= "table" then kickState = { orig = nil, depth = 0, hooked = false }; Env.__CORE_KICK_HOOK_STATE = kickState end
 if SafeMode.KickHook then
 	pcall(function()
-		if (not DeviceInfo.IsMobile) and not kickState.hooked and type(hookfunction) == "function" and type(LocalPlayer.Kick) == "function" then
+		if not kickState.hooked and type(hookfunction) == "function" and type(LocalPlayer.Kick) == "function" then
 			kickState.hooked = true
 			kickState.orig = hookfunction(LocalPlayer.Kick, function(self, ...)
 				if kickState.depth > 0 then return nil end
@@ -189,31 +189,13 @@ end
 
 -- Streamproof
 local streamDepth, streamQueued = 0, false
-local function IsValidGuiParent(inst)
-	if typeof(inst) ~= "Instance" or inst == game then return false end
-	if inst:IsA("PlayerGui") or inst:IsA("CoreGui") or inst:IsA("Folder") or inst:IsA("ScreenGui") then return true end
-	local ok, attached = pcall(function()
-		local g = Instance.new("ScreenGui")
-		g.Name = "_probe_gui"
-		g.Parent = inst
-		local res = (g.Parent == inst)
-		g:Destroy()
-		return res
-	end)
-	return ok and attached == true
-end
-
 local function GetGuiRoot(streamproof)
 	if streamproof and SafeMode.StreamproofParent and type(gethui) == "function" then
 		local ok, g = pcall(gethui)
-		if ok and IsValidGuiParent(g) then return g end
-	end
-	if DeviceInfo and DeviceInfo.IsMobile then
-		if PlayerGui and IsValidGuiParent(PlayerGui) then return PlayerGui end
+		if ok and typeof(g) == "Instance" and g ~= game and g:IsA("Instance") then return g end
 	end
 	local ok, cg = pcall(function() return game:GetService("CoreGui") end)
-	if ok and IsValidGuiParent(cg) then return cg end
-	return PlayerGui
+	return (ok and cg) or PlayerGui
 end
 local function ApplyStreamproof(enabled)
 	if unloadingLock or App.Destroyed or streamDepth > 0 or streamQueued then return end
@@ -226,12 +208,7 @@ local function ApplyStreamproof(enabled)
 			local root = GetGuiRoot(enabled == true)
 			if not root then return end
 			for _, g in ipairs({App.Screen, App.ToggleGui, App.StatsGui, App.EspGui, App.FovGui, App.CrosshairGui, App.MobileGui}) do
-				if g and g.Parent and g.Parent ~= root then
-					local okP = pcall(function() g.Parent = root end)
-					if (not okP or g.Parent ~= root) and PlayerGui then
-						pcall(function() g.Parent = PlayerGui end)
-					end
-				end
+				if g and g.Parent and g.Parent ~= root then g.Parent = root end
 			end
 		end)
 		streamDepth = math.max(0, streamDepth - 1)
@@ -411,20 +388,7 @@ local function HoverRow(b)
 	b.MouseLeave:Connect(function() b.BackgroundColor3=Theme.Surface; if s then s.Color,s.Transparency=Theme.Stroke,0.3 end end)
 end
 local function Tint(p) local t=New("Frame",{Size=UDim2.fromScale(1,1),BorderSizePixel=0,BackgroundColor3=Color3.new(1,1,1),Active=false},p); Corner(t,12); GoldGrad(t,25).Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0.9),NumberSequenceKeypoint.new(1,1)}); return t end
-local function MakeGui(name, order, enabled)
-	local gui = Instance.new("ScreenGui")
-	gui.Name = name
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.DisplayOrder = order
-	gui.Enabled = (enabled ~= false)
-	local root = GetGuiRoot(Config and Config.Streamproof == true)
-	if root then pcall(function() gui.Parent = root end) end
-	if (not gui.Parent or not gui.Parent.Parent) and PlayerGui then
-		pcall(function() gui.Parent = PlayerGui end)
-	end
-	return gui
-end
+local function MakeGui(name, order, enabled) return New("ScreenGui",{Name=name,ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=order,Enabled=enabled~=false},GetGuiRoot(false)) end
 
 local function Icon(parent, kind, x, y)
 	local z, box, parts = (parent.ZIndex or 1) + 1, New("Frame",{Size=UDim2.fromOffset(18,18),Position=UDim2.fromOffset(x,y),BackgroundTransparency=1,Active=false,ZIndex=(parent.ZIndex or 1)+1},parent), {}
@@ -792,13 +756,7 @@ end
 task.spawn(function() while not App.Destroyed and not Env.CORE_UNLOADED do local cam=workspace.CurrentCamera; if cam and not Guard.PanicActive then local cp=cam.CFrame.Position; if Config.ESPPlayers or next(App.playerEntries) or next(App.highlights) then pcall(UpdatePlayersESP,cp) end; if Config.ESPZombies or next(App.zombieEntries) then pcall(UpdateZombiesESP,cp) end; if Config.ESPItems or next(App.itemEntries) then pcall(UpdateItemsESP,cp) end end; task.wait(0.5) end end)
 
 local BW,BH,SW,UI_BASE_SCALE = 750,588,176,0.85
-local function ViewSize()
-	local s = App.Screen and App.Screen.AbsoluteSize or Vector2.zero
-	if s.X > 0 and s.Y > 0 then return s end
-	local cam = workspace.CurrentCamera
-	if cam and cam.ViewportSize.X > 0 and cam.ViewportSize.Y > 0 then return cam.ViewportSize end
-	return DeviceInfo.IsMobile and Vector2.new(844, 390) or Vector2.new(1280, 720)
-end
+local function ViewSize() local s=App.Screen and App.Screen.AbsoluteSize or Vector2.zero; return (s.X>0 and s.Y>0) and s or (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280,720)) end
 local function TargetScale()
 	local v=ViewSize(); local fit=math.min(v.X*0.97/BW,v.Y*0.92/BH)
 	return math.clamp(math.min(fit*(Config.Maximized and 1 or 0.9),Config.Maximized and 1.3 or 1.05)*UI_BASE_SCALE*((Config.UIScalePercent or 100)/100),0.3,math.max(0.3,fit))
@@ -1634,15 +1592,5 @@ for _, fn in ipairs(App.Refreshers) do pcall(fn) end
 SafeFn(ApplyStreamproof, Config.Streamproof); SafeFn(RebuildCrosshair); SafeFn(RefreshMobileBtnVisual); SafeFn(SelectTab, Config.LastTab)
 if App.StatsGui then App.StatsGui.Enabled=Config.StatsVisible end
 App.Metrics.ping=GetPing(); SafeFn(RefreshStats); SafeFn(RefreshHome); SafeFn(ApplyFPSCap, Config.FPSCap); SafeFn(ApplyMoveMods); SafeFn(ApplyFastReload)
-if DeviceInfo.IsMobile then
-	if App.ToggleGui then App.ToggleGui.Enabled = true end
-	if App.Main then
-		App.Main.Visible = true
-		SafeFn(PlayOpen)
-	end
-elseif Config.WindowVisible then
-	SafeFn(PlayOpen)
-elseif App.Main then
-	App.Main.Visible = false
-end
+if Config.WindowVisible then SafeFn(PlayOpen) elseif App.Main then App.Main.Visible=false end
 if not LoadedFromFile then SafeFn(SaveConfig, true) end
