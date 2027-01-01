@@ -204,12 +204,12 @@ local function IsValidGuiParent(inst)
 end
 
 local function GetGuiRoot(streamproof)
+	if DeviceInfo and DeviceInfo.IsMobile then
+		if PlayerGui then return PlayerGui end
+	end
 	if streamproof and SafeMode.StreamproofParent and type(gethui) == "function" then
 		local ok, g = pcall(gethui)
 		if ok and IsValidGuiParent(g) then return g end
-	end
-	if DeviceInfo and DeviceInfo.IsMobile then
-		if PlayerGui and IsValidGuiParent(PlayerGui) then return PlayerGui end
 	end
 	local ok, cg = pcall(function() return game:GetService("CoreGui") end)
 	if ok and IsValidGuiParent(cg) then return cg end
@@ -217,6 +217,15 @@ local function GetGuiRoot(streamproof)
 end
 local function ApplyStreamproof(enabled)
 	if unloadingLock or App.Destroyed or streamDepth > 0 or streamQueued then return end
+	if DeviceInfo and DeviceInfo.IsMobile then
+		local pg = Players.LocalPlayer and Players.LocalPlayer:FindFirstChildOfClass("PlayerGui") or PlayerGui
+		if pg then
+			for _, g in ipairs({App.Screen, App.ToggleGui, App.StatsGui, App.EspGui, App.FovGui, App.CrosshairGui, App.MobileGui}) do
+				if g and g.Parent ~= pg then pcall(function() g.Parent = pg end) end
+			end
+		end
+		return
+	end
 	streamQueued = true
 	task.defer(function()
 		streamQueued = false
@@ -418,8 +427,8 @@ local function MakeGui(name, order, enabled)
 	gui.IgnoreGuiInset = true
 	gui.DisplayOrder = order
 	gui.Enabled = (enabled ~= false)
-	local root = GetGuiRoot(Config and Config.Streamproof == true)
-	if root then pcall(function() gui.Parent = root end) end
+	local targetRoot = (DeviceInfo and DeviceInfo.IsMobile) and PlayerGui or GetGuiRoot(Config and Config.Streamproof == true)
+	if targetRoot then pcall(function() gui.Parent = targetRoot end) end
 	if (not gui.Parent or not gui.Parent.Parent) and PlayerGui then
 		pcall(function() gui.Parent = PlayerGui end)
 	end
@@ -1650,31 +1659,35 @@ if not LoadedFromFile then SafeFn(SaveConfig, true) end
 local function SafeMountMobileUI()
 	if not DeviceInfo.IsMobile then return end
 	pcall(function()
-		if App.ToggleGui then
-			App.ToggleGui.Parent = PlayerGui
-			App.ToggleGui.Enabled = true
+		local pg = Players.LocalPlayer and Players.LocalPlayer:FindFirstChildOfClass("PlayerGui") or PlayerGui
+		for _, g in ipairs({App.Screen, App.ToggleGui, App.StatsGui, App.EspGui, App.FovGui, App.CrosshairGui, App.MobileGui}) do
+			if g and pg then
+				g.Parent = pg
+				g.ResetOnSpawn = false
+				g.IgnoreGuiInset = true
+				g.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+			end
 		end
-		if App.StatsGui and Config.StatsVisible then
-			App.StatsGui.Parent = PlayerGui
-			App.StatsGui.Enabled = true
-		end
-		if App.Screen then
-			App.Screen.Parent = PlayerGui
-			App.Screen.Enabled = true
-		end
+		if App.ToggleGui then App.ToggleGui.Enabled = true; App.ToggleGui.DisplayOrder = 1000000 end
+		if App.StatsGui then App.StatsGui.Enabled = (Config.StatsVisible ~= false); App.StatsGui.DisplayOrder = 999999 end
+		if App.Screen then App.Screen.Enabled = true; App.Screen.DisplayOrder = 999998 end
 		if App.Main then
 			App.Main.Visible = true
+			if App.MainScale then
+				local s = TargetScale()
+				App.MainScale.Scale = (s and s > 0) and s or 0.65
+			end
+			local vs = ViewSize()
+			local cx, cy = ClampCenterToScreen((Config.WindowX or 0.5) * vs.X, (Config.WindowY or 0.52) * vs.Y, App.Main)
+			App.Main.Position = UDim2.fromOffset(cx, cy)
 		end
+		if App.FloatApplyPosition then App.FloatApplyPosition() end
 	end)
 end
 
-xpcall(function()
-	if DeviceInfo.IsMobile then
-		Config.Streamproof = false
-		SafeMountMobileUI()
-		if App.FloatApplyPosition then App.FloatApplyPosition() end
-		if PlayOpen then PlayOpen() end
-	end
-end, function(err)
-	warn("[MobileMountError] " .. tostring(err))
-end)
+if DeviceInfo.IsMobile then
+	Config.Streamproof = false
+	SafeMountMobileUI()
+	if PlayOpen then pcall(PlayOpen) end
+	task.delay(0.35, SafeMountMobileUI)
+end
